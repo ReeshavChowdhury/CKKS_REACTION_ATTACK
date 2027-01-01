@@ -1,0 +1,8 @@
+=== E1: KANNAN SPEEDUP ABLATION (N=16384, 20 trials) ===
+ARM 1: K=128 Baseline Kannan (q0=45b, unshifted, m=K, 1-core) | exact=20/20 | dim=257 | target_norm=48.1 | per_inst=1607.72+-56.21s | amortized=86.51s | cores=1
+ARM 2: K=128 + Binary-shifted {0,1} (||u||^2=K/2, 1-core) | exact=20/20 | dim=257 | target_norm=46.9 | per_inst=1624.51+-22.40s | amortized=83.10s | cores=1
+ARM 3: K=128 + Larger-limb 50b q1 (m=K, 1-core) | exact=20/20 | dim=257 | target_norm=46.9 | per_inst=1882.86+-48.24s | amortized=98.25s | cores=1
+ARM 4: K=128 + Dimension reduction (d=K+m+1=169, 1-core) | exact=20/20 | dim=169 | target_norm=37.5 | per_inst=4.96+-4.18s | amortized=0.85s | cores=1
+ARM 5: K=128 + Parallel batch reduction (20 cores) | exact=20/20 | dim=169 | target_norm=37.5 | per_inst=4.70+-4.07s | amortized=0.83s | cores=20
+ARM 4 (K=192): K=192 + Dimension reduction (d=K+m+1=224, 1-core) | exact=20/20 | dim=224 | target_norm=42.5 | per_inst=88.68+-3.39s | amortized=5.00s | cores=1
+ARM 5 (K=192): K=192 + Parallel batch reduction (20 cores) | exact=20/20 | dim=224 | target_norm=42.5 | per_inst=90.20+-3.40s | amortized=5.08s | cores=20

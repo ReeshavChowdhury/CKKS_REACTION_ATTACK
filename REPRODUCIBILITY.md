@@ -12,7 +12,7 @@
 ```bash
 python3 scripts/generate_figures.py
 ```
-Outputs `manuscript/figures/fig3_biht_phase.{png,pdf}`, `fig4_skipk_pareto.{png,pdf}`, `fig5_noisy_oracle.{png,pdf}`, `fig6_flooding.{png,pdf}`, and `fig7_n_indep.{png,pdf}`.
+Outputs `manuscript/figures/fig3_biht_phase.{png,pdf}`, `fig4_skipk_pareto.{png,pdf}`, `fig5_noisy_oracle.{png,pdf}`, `fig6_flooding.{png,pdf}`, `fig7_n_indep.{png,pdf}`, and `fig8_flood_utility.{png,pdf}`. See [results/experiments/README.md](results/experiments/README.md) for the complete E1–E6 theory and measured results summary.
 
 ### 2. Table III — Multi-Trial Statistics (Experiment 1)
 ```bash

@@ -1,0 +1,4 @@
+=== E3: FULL 100-TRIAL LARGE-K PARETO LLL (N=4096, p=2/3) ===
+K=192 m=31 dim=224 limbs=2 exact=100/100 lll_mean=88.87s lll_std=2.98s
+K=224 m=40 dim=265 limbs=2 exact=100/100 lll_mean=212.47s lll_std=4.41s
+K=256 m=50 dim=307 limbs=2 exact=100/100 lll_mean=425.11s lll_std=10.19s

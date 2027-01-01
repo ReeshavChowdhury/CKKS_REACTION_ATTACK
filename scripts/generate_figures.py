@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 IMP_RES = ROOT / "results" / "core"
+EXP_RES = ROOT / "results" / "experiments"
 NOV_RES = ROOT / "results" / "extensions" / "novel_bench.txt"
 FIG_DIR = ROOT / "manuscript" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -36,10 +37,12 @@ def plot_exp4_biht():
             c_val = float(kv["biht_c"])
             data[h].append((c_val, 100.0 * exact / total))
 
-    # Active BIHT from novel_bench.txt (h=128)
+    # Active BIHT from e3_active_biht.txt (100 trials/c) or novel_bench.txt (h=128)
     active_pts = []
-    if NOV_RES.is_file():
-        for line in NOV_RES.read_text().splitlines():
+    e3_act = EXP_RES / "e3_active_biht.txt"
+    act_src = e3_act if e3_act.is_file() else NOV_RES
+    if act_src.is_file():
+        for line in act_src.read_text().splitlines():
             if "attack=active_biht" in line:
                 kv = parse_kv(line)
                 ex, tot = map(int, kv["exact"].split("/"))
@@ -82,6 +85,14 @@ def plot_exp3_pareto():
             by_k.setdefault(cur_k, []).append(t)
     ks = sorted(by_k.keys())
     means = [sum(by_k[k]) / len(by_k[k]) for k in ks]
+    e3_lll = EXP_RES / "e3_pareto_lll.txt"
+    if e3_lll.is_file():
+        e3_map = {}
+        for line in e3_lll.read_text().splitlines():
+            if line.startswith("K="):
+                kv = parse_kv(line)
+                e3_map[int(kv["K"])] = float(kv["lll_mean"].rstrip("s"))
+        means = [e3_map.get(k, m) for k, m in zip(ks, means)]
 
     fig, ax = plt.subplots(figsize=(5.5, 3.6), dpi=200)
     ax.semilogy(ks, means, "b-o", linewidth=2)
@@ -172,6 +183,38 @@ def plot_exp5_flooding():
 
 
 def plot_exp6_n_indep():
+    e4_path = EXP_RES / "e4_nscaling.txt"
+    if e4_path.is_file():
+        ns_fix, err_fix, ns_adp, err_adp = [], [], [], []
+        for line in e4_path.read_text().splitlines():
+            if not line.startswith("logN="):
+                continue
+            kv = parse_kv(line)
+            n = int(kv["N"])
+            err = float(kv["err_mean"])
+            if kv["arm"] == "fixed":
+                ns_fix.append(n)
+                err_fix.append(err)
+            else:
+                ns_adp.append(n)
+                err_adp.append(err)
+        fig, ax = plt.subplots(figsize=(5.5, 3.6), dpi=200)
+        ax.semilogx(ns_fix, err_fix, "b-o", base=2, linewidth=2, label="Fixed gamma=0.45")
+        ax.semilogx(ns_adp, err_adp, "g-s", base=2, linewidth=2, label="Adaptive gamma(N)")
+        ax.axhline(0.5, color="r", linestyle="--", label="Rounding threshold 0.5")
+        ax.set_xlabel("Ring Dimension N")
+        ax.set_ylabel("Mean Max Coeff. Error")
+        ax.set_title("N-Scaling & Adaptive Gamma Shrink (100 trials/cell)")
+        ax.set_ylim(0.35, 0.55)
+        ax.grid(True, which="both", linestyle="--", alpha=0.5)
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        fig.savefig(FIG_DIR / "fig7_n_indep.png")
+        fig.savefig(FIG_DIR / "fig7_n_indep.pdf")
+        plt.close(fig)
+        print("[OK] fig7_n_indep (E4 up to 2^18)")
+        return
+
     lines = (IMP_RES / "exp6_n_indep.txt").read_text().splitlines()
     max_err = {}
     for line in lines:
@@ -199,10 +242,39 @@ def plot_exp6_n_indep():
     print("[OK] fig7_n_indep:", list(zip(ns, errs)))
 
 
+def plot_e5_utility():
+    u_path = EXP_RES / "e5_utility.txt"
+    if not u_path.is_file():
+        return
+    sigmas, bits, accs = [], [], []
+    for line in u_path.read_text().splitlines():
+        if not line.startswith("sigma_flood="):
+            continue
+        kv = parse_kv(line)
+        sigmas.append(float(kv["sigma_flood"]))
+        bits.append(float(kv["eff_bits"]))
+        accs.append(float(kv["task_acc"].rstrip("%")))
+    fig, ax1 = plt.subplots(figsize=(5.5, 3.6), dpi=200)
+    ax2 = ax1.twinx()
+    ax1.plot(sigmas, accs, "b-o", linewidth=2, label="Task Accuracy (%)")
+    ax2.plot(sigmas, bits, "r--s", linewidth=2, label="Effective Precision (bits)")
+    ax1.set_xlabel("Flooding Noise Std. Dev. sigma_flood")
+    ax1.set_ylabel("Logistic-Regression Accuracy (%)", color="b")
+    ax2.set_ylabel("Effective Precision (bits)", color="r")
+    ax1.set_title("Utility Cost of Noise Flooding (Lattigo v6 CKKS)")
+    ax1.grid(True, linestyle="--", alpha=0.5)
+    fig.tight_layout()
+    fig.savefig(FIG_DIR / "fig8_flood_utility.png")
+    fig.savefig(FIG_DIR / "fig8_flood_utility.pdf")
+    plt.close(fig)
+    print("[OK] fig8_flood_utility")
+
+
 if __name__ == "__main__":
     plot_exp4_biht()
     plot_exp3_pareto()
     plot_exp2_noisy()
     plot_exp5_flooding()
     plot_exp6_n_indep()
+    plot_e5_utility()
     print("All figures generated in", FIG_DIR)

@@ -1,0 +1,10 @@
+=== E5: UTILITY COST OF NOISE FLOODING (CKKS Logistic Regression, 2048 samples) ===
+sigma_flood=0.00 | max_linf=0.0391 | rmse=0.02674 | eff_bits=5.22 | task_acc=100.00%
+sigma_flood=0.01 | max_linf=0.0721 | rmse=0.02865 | eff_bits=5.13 | task_acc=97.85%
+sigma_flood=0.05 | max_linf=0.2272 | rmse=0.05761 | eff_bits=4.12 | task_acc=90.43%
+sigma_flood=0.10 | max_linf=0.3679 | rmse=0.10182 | eff_bits=3.30 | task_acc=83.25%
+sigma_flood=0.15 | max_linf=0.5451 | rmse=0.15611 | eff_bits=2.68 | task_acc=77.44%
+sigma_flood=0.20 | max_linf=0.6783 | rmse=0.20738 | eff_bits=2.27 | task_acc=71.97%
+sigma_flood=0.25 | max_linf=0.9359 | rmse=0.25972 | eff_bits=1.94 | task_acc=68.75%
+sigma_flood=0.30 | max_linf=1.2295 | rmse=0.30355 | eff_bits=1.72 | task_acc=64.40%
+sigma_flood=0.40 | max_linf=1.2979 | rmse=0.40472 | eff_bits=1.30 | task_acc=61.57%

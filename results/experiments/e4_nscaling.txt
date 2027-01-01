@@ -1,0 +1,15 @@
+=== E4: N-SCALING & ADAPTIVE GAMMA-SHRINK (100 trials/cell, p=2/3) ===
+logN=12 N=4096 arm=fixed gamma=0.4500 | exact=100/100 | err_mean=0.4024 err_max=0.4902 | queries=13718.0 (3.349N) | wall=0.13s
+logN=12 N=4096 arm=adaptive gamma=0.4500 | exact=100/100 | err_mean=0.3967 err_max=0.4693 | queries=13718.0 (3.349N) | wall=0.12s
+logN=13 N=8192 arm=fixed gamma=0.4500 | exact=99/100 | err_mean=0.4220 err_max=0.5136 | queries=27436.0 (3.349N) | wall=0.09s
+logN=13 N=8192 arm=adaptive gamma=0.4323 | exact=99/100 | err_mean=0.4035 err_max=0.5850 | queries=27909.0 (3.407N) | wall=0.08s
+logN=14 N=16384 arm=fixed gamma=0.4500 | exact=97/100 | err_mean=0.4324 err_max=0.5268 | queries=54872.0 (3.349N) | wall=0.09s
+logN=14 N=16384 arm=adaptive gamma=0.4166 | exact=100/100 | err_mean=0.3985 err_max=0.4676 | queries=56693.0 (3.460N) | wall=0.09s
+logN=15 N=32768 arm=fixed gamma=0.4500 | exact=91/100 | err_mean=0.4513 err_max=0.6180 | queries=109743.0 (3.349N) | wall=0.09s
+logN=15 N=32768 arm=adaptive gamma=0.4025 | exact=98/100 | err_mean=0.4076 err_max=0.5188 | queries=115018.0 (3.510N) | wall=0.11s
+logN=16 N=65536 arm=fixed gamma=0.4500 | exact=89/100 | err_mean=0.4654 err_max=0.5512 | queries=219487.0 (3.349N) | wall=0.15s
+logN=16 N=65536 arm=adaptive gamma=0.3897 | exact=99/100 | err_mean=0.4042 err_max=0.5093 | queries=233086.0 (3.557N) | wall=0.18s
+logN=17 N=131072 arm=fixed gamma=0.4500 | exact=81/100 | err_mean=0.4815 err_max=0.5966 | queries=438973.0 (3.349N) | wall=0.22s
+logN=17 N=131072 arm=adaptive gamma=0.3781 | exact=100/100 | err_mean=0.4012 err_max=0.4587 | queries=471905.0 (3.600N) | wall=0.23s
+logN=18 N=262144 arm=fixed gamma=0.4500 | exact=68/100 | err_mean=0.4973 err_max=0.5877 | queries=877946.0 (3.349N) | wall=0.48s
+logN=18 N=262144 arm=adaptive gamma=0.3674 | exact=100/100 | err_mean=0.4045 err_max=0.4857 | queries=954618.0 (3.642N) | wall=0.50s

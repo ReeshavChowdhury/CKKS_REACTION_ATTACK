@@ -646,7 +646,7 @@ For sparse secrets, known-$h$ Hwang GBSA achieves $100/100$ exact at $N=4096$ in
 \subsection{BIHT Phase Transition and Active-Learning Gain (Experiment 4)}
 To replace heuristic oversampling choices with an exact sample-complexity boundary, Experiment~4 sweeps $M = c \cdot h$ across $c \in \{3, 4, 6, 8, 12\}$ and $h \in \{16, 32, 64, 128, 256\}$ at $N=4096$ with $100$ trials per cell ($2{,}500$ trials total). Table~\ref{tab:biht} and Fig.~\ref{fig:biht_curve} reveal a sharp 1-bit compressed sensing phase transition at $c \approx 7\text{--}8$: below $c=4$, recovery is $0/100$ across every sparsity; at $c=6$, only $h \ge 128$ begins to succeed ($15/100$ and $64/100$); at $c=8$, success jumps to $62/100$ ($h=16$), $92/100$ ($h=32$), $97/100$ ($h=64$), $99/100$ ($h=128$), and $98/100$ ($h=256$); and at $c=12$, every tested sparsity reaches $100/100$ exact ($0.87\text{--}4.39\,\mathrm{s}$).
 
-Crucially, Active BIHT (\texttt{active\_biht.go}) shifts this phase transition leftward: at $h=128$, Stage-2 boundary-uncertainty querying achieves $17/20$ at $c=7.0$ ($1{,}792$ queries) and $20/20$ exact at $c=8.0$ ($2{,}048$ queries $= 0.500N$, $5.52\,\mathrm{s}$), reducing the $100\%$-exact query budget by $33.3\%$ relative to passive $c=12$.
+Crucially, Active BIHT (\texttt{active\_biht.go}) shifts this phase transition leftward: at $h=128$ over $100$ trials/cell, Stage-2 boundary-uncertainty querying moves from $9/100$ at $c=6.0$ ($1{,}536$ queries, $1.72\,\mathrm{s}$) to $91/100$ at $c=7.0$ ($1{,}792$ queries, $2.42\,\mathrm{s}$) and $100/100$ exact at $c=8.0$ ($2{,}048$ queries $= 0.500N$, $2.93\,\mathrm{s}$), reducing the $100\%$-exact query budget by $33.3\%$ relative to passive $c=12$.
 
 \begin{table}[t]
 \centering
@@ -689,7 +689,7 @@ $h$ & $c=3$ & $c=4$ & $c=6$ & $c=8$ & $c=12$ \\
 \addlegendentry{$h=32$ (Passive)}
 \addplot[mark=triangle, teal, thick] coordinates {(3,0)(4,0)(6,15)(8,99)(12,100)};
 \addlegendentry{$h=128$ (Passive)}
-\addplot[mark=diamond*, black, dashed, thick] coordinates {(6,5)(7,85)(8,100)};
+\addplot[mark=diamond*, black, dashed, thick] coordinates {(6,9)(7,91)(8,100)};
 \addlegendentry{$h=128$ (Active)}
 \end{axis}
 \end{tikzpicture}
@@ -698,7 +698,7 @@ $h$ & $c=3$ & $c=4$ & $c=6$ & $c=8$ & $c=12$ \\
 \end{figure}
 
 \subsection{\texttt{skip-k} Pareto Frontier (Experiment 3)}
-At $N=4096, p=2/3$, sweeping \texttt{skip-k} $K \in \{64, 96, 128, 160, 192, 224, 256\}$ (Table~\ref{tab:pareto}, Fig.~\ref{fig:pareto_curve}) traces the query-vs-LLL frontier. At $K=128$, LLL time stays invariant at $3.11\text{--}3.20\,\mathrm{s}$ across $N \in \{4096, 8192, 16384\}$.
+At $N=4096, p=2/3$, sweeping \texttt{skip-k} $K \in \{64, 96, 128, 160, 192, 224, 256\}$ (Table~\ref{tab:pareto}, Fig.~\ref{fig:pareto_curve}) traces the query-vs-LLL frontier, with $100\times$ trials on all large-$K$ regimes ($K \in \{192, 224, 256\}$ achieving $100/100$ exact). At $K=128$, LLL time stays invariant at $3.11\text{--}3.20\,\mathrm{s}$ across $N \in \{4096, 8192, 16384\}$.
 
 \begin{table}[t]
 \centering
@@ -714,9 +714,9 @@ $N$ & $K$ & \textbf{Exact} & \textbf{Queries} & \textbf{LWE ($m,\mathrm{dim},\ma
 4096 & 96 & 5/5 & 6,370--6,384 & (26, 123, 1) & 0.88--0.91\,s \\
 4096 & 128 & 5/5 & 6,304--6,321 & (40, 169, 1) & 3.11--3.20\,s \\
 4096 & 160 & 5/5 & 6,262--6,282 & (23, 184, 2) & 28.17--32.57\,s \\
-4096 & 192 & 2/2 & 6,214--6,232 & (31, 224, 2) & 86.73--91.69\,s \\
-4096 & 224 & 1/1 & 6,178 & (40, 265, 2) & 206.16\,s \\
-4096 & 256 & 1/1 & 6,097 ($0.939H$) & (50, 307, 2) & 410.37\,s \\
+4096 & 192 & 100/100 & $6{,}223.9 \pm 9.8$ & (31, 224, 2) & $88.87 \pm 2.98\,\mathrm{s}$ \\
+4096 & 224 & 100/100 & $6{,}172.1 \pm 9.7$ & (40, 265, 2) & $212.47 \pm 4.41\,\mathrm{s}$ \\
+4096 & 256 & 100/100 & $6{,}119.9 \pm 7.7$ & (50, 307, 2) & $425.11 \pm 10.19\,\mathrm{s}$ \\
 8192 & 128 & 1/1 & 12,855 & (40, 169, 1) & 3.15\,s \\
 16384 & 128 & 1/1 & 25,917 & (40, 169, 1) & 3.14\,s \\
 \bottomrule
@@ -739,19 +739,65 @@ $N$ & $K$ & \textbf{Exact} & \textbf{Queries} & \textbf{LWE ($m,\mathrm{dim},\ma
     tick label style={font=\scriptsize},
     grid=major
 ]
-\addplot[mark=*, blue, thick] coordinates {(64,0.175)(96,0.90)(128,3.16)(160,30.4)(192,89.2)(224,206.16)(256,410.37)};
+\addplot[mark=*, blue, thick] coordinates {(64,0.175)(96,0.90)(128,3.16)(160,30.4)(192,88.87)(224,212.47)(256,425.11)};
 \end{axis}
 \end{tikzpicture}
 \caption{\texttt{skip-k} LLL wall time at $N=4096$ showing the 1-limb $\to$ 2-limb jump at $K=128 \to 160$.}
 \label{fig:pareto_curve}
 \end{figure}
 
+\subsection{Kannan Speedup Ablation}
+To isolate which optimization drives our offline lattice speedup ($N=16384$, $20$ trials/arm), Table~\ref{tab:e1_ablation} evaluates five cumulative arms at $K=128$ (plus Arms 4--5 at $K=192$). Binary shifting alone slightly lowers $\|u_S\|_2$ ($48.1 \to 46.9$) without reducing dimension ($d=257$, $1{,}607.7\,\mathrm{s} \to 1{,}624.5\,\mathrm{s}$), and selecting the larger $50$-bit $q_1$ limb while keeping $m=K$ increases $\det(B)$ ($1{,}882.9\,\mathrm{s}$). However, exploiting $q_1$'s larger modulus to reduce $m$ and shrink lattice dimension from $d=257$ to $d=K+m+1=169$ produces the dominant **$324\times$ speedup** ($1{,}607.72\,\mathrm{s} \to 4.96\,\mathrm{s}$ per instance), and $20$-core batch parallelism drops amortized runtime to $0.83\,\mathrm{s}$ ($5.08\,\mathrm{s}$ at $K=192$).
+
+\begin{table*}[t]
+\centering
+\caption{Kannan speedup ablation ($N=16384$, $20$ trials/arm, Sign-LWE).}
+\label{tab:e1_ablation}
+\scriptsize
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Arm} & \textbf{Configuration} & \textbf{Exact} & \textbf{Dim $d$} & \textbf{Target Norm} & \textbf{Per-Inst.\ Time ($\mu \pm \sigma$)} & \textbf{Amortized} \\
+\midrule
+1 ($K=128$) & Baseline Kannan ($q_0=45\mathrm{b}$, unshifted, $m=K$, 1-core) & 20/20 & 257 & 48.1 & $1{,}607.72 \pm 56.21\,\mathrm{s}$ & $86.51\,\mathrm{s}$ \\
+2 ($K=128$) & + Binary-shifted $\{0,1\}$ ($\|u\|_2^2 \approx K/2$, 1-core) & 20/20 & 257 & 46.9 & $1{,}624.51 \pm 22.40\,\mathrm{s}$ & $83.10\,\mathrm{s}$ \\
+3 ($K=128$) & + Larger-limb $50\mathrm{b}$ $q_1$ ($m=K$, 1-core) & 20/20 & 257 & 46.9 & $1{,}882.86 \pm 48.24\,\mathrm{s}$ & $98.25\,\mathrm{s}$ \\
+4 ($K=128$) & + Dimension reduction ($d=K+m+1=169$, 1-core) & 20/20 & \textbf{169} & \textbf{37.5} & $\mathbf{4.96 \pm 4.18\,\mathrm{s}}$ & $0.85\,\mathrm{s}$ \\
+5 ($K=128$) & + Parallel batch reduction ($20$ cores) & 20/20 & 169 & 37.5 & $\mathbf{4.70 \pm 4.07\,\mathrm{s}}$ & $\mathbf{0.83\,\mathrm{s}}$ \\
+\midrule
+4 ($K=192$) & Dimension reduction ($d=K+m+1=224$, 1-core) & 20/20 & 224 & 42.5 & $88.68 \pm 3.39\,\mathrm{s}$ & $5.00\,\mathrm{s}$ \\
+5 ($K=192$) & Parallel batch reduction ($20$ cores) & 20/20 & 224 & 42.5 & $90.20 \pm 3.40\,\mathrm{s}$ & $5.08\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Lattice Success Envelope and BKZ-Fallback Rate}
+To characterize the safe operating envelope of \texttt{skip-k} recovery ($N=16384, p=2/3$, $100$ trials/$K$), Table~\ref{tab:e2_envelope} runs an escalation ladder of LLL ($\delta=0.95$) followed by BKZ-$\beta$ ($\beta \in \{20, 30, 40, 50\}$) across $K \in \{64, 128, 192, 256, 320\}$. Across all $500$ trials, LLL alone achieves $100/100$ exact recovery ($0\%$ BKZ fallback required), with observed root-Hermite factors $\delta_0 \in [0.9481, 0.9734] < 1 < 1.0219$ confirming a wide spectral gap around the planted Kannan vector. The practical operating boundary is therefore set by LLL runtime scaling across CRT limb transitions ($1 \to 2 \to 3$ limbs, reaching $1{,}027.41 \pm 79.62\,\mathrm{s}$ at $K=320$).
+
+\begin{table}[t]
+\centering
+\caption{Lattice success envelope and BKZ-fallback rate ($N=16384, p=2/3$, 100 trials/$K$).}
+\label{tab:e2_envelope}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrccccc}
+\toprule
+$K$ & $d$ & \textbf{Limbs} & \textbf{LLL Exact} & \textbf{BKZ-20..50} & \textbf{Time ($\mu \pm \sigma$)} & \textbf{Obs.\ $\delta_0$} \\
+\midrule
+64 & 80 & 1 & 100/100 & 0/100 & $0.17 \pm 0.00\,\mathrm{s}$ & 0.94812 \\
+128 & 169 & 1 & 100/100 & 0/100 & $4.68 \pm 5.49\,\mathrm{s}$ & 0.96784 \\
+192 & 224 & 2 & 100/100 & 0/100 & $88.86 \pm 3.55\,\mathrm{s}$ & 0.96965 \\
+256 & 307 & 2 & 100/100 & 0/100 & $428.28 \pm 11.43\,\mathrm{s}$ & 0.97298 \\
+320 & 366 & 3 & 100/100 & 0/100 & $1{,}027.41 \pm 79.62\,\mathrm{s}$ & 0.97339 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Noisy Oracles, Noise Flooding, and \texorpdfstring{$N$}{N}-Independence (Experiments 2, 5, 6)}
 Table~\ref{tab:noisy} summarizes Experiment~2 ($\varepsilon \in \{0, 0.001, 0.01, 0.05, 0.10\}$). At $\varepsilon=0.001$, \texttt{noc2s} BIHT ($\mathrm{maj}=1$) achieves $20/20$ exact, whereas $\CtS$ and \texttt{grouptest} require $\mathrm{maj}=3$.
 
 Table~\ref{tab:flood} summarizes Experiment~5 ($\sigma_{\mathrm{flood}} \in [0, 0.40]$). Naive BIHT ($R=32511$) dies at $\sigma_{\mathrm{flood}}=0.01$, while $B=1$ $\CtS$ collapses at $\sigma_{\mathrm{flood}}=0.20$. Our \texttt{flood\_biht} ($R=80, \mathrm{maj}=3$) achieves $10/10$ at $\sigma_{\mathrm{flood}}=0.01$ ($7{,}680$q), and \texttt{flood\_c2s} ($\alpha^*=2.0, \mathrm{maj}=7$) achieves $10/10$ at $\sigma_{\mathrm{flood}}=0.20$ ($47{,}789.00 \pm 144.78$q), failing only at $\sigma_{\mathrm{flood}}=0.25$ ($0/5$).
 
-Table~\ref{tab:nindep} confirms Theorem~\ref{thm:n_indep} (Experiment~6): \texttt{max\_coeff\_err} stays flat in $[0.363, 0.490] < 0.5$ across $N \in \{4096..65536\}$. Finally, \texttt{evk} achieves $20/20$ exact ($6{,}826.20 \pm 31.69$q, $3.64\,\mathrm{s}$) and \texttt{threshold} ($P=3$, $\sigma_{\mathrm{smudge}}=10^{-4}$, $0$ Galois keys) recovers $\sk_0$ in $10/10$ trials ($13{,}403.50 \pm 30.27$q, $6.17\,\mathrm{s}$).
+Table~\ref{tab:nindep} and Fig.~\ref{fig:nindep_curve} extend the $N$-independence evaluation (Theorem~\ref{thm:n_indep}) up to $N = 2^{18}$ ($262{,}144$, $100$ trials/cell). Under fixed $\gamma = 0.45$, the per-coordinate variance $\mathrm{Var}(\eta_j)$ stays constant, but the extreme-value maximum over $N$ Gaussian-like coordinates causes \texttt{err\_mean} to creep from $0.4024$ ($N=4096$) to $0.4973$ ($N=2^{18}$), dropping exact recovery from $100/100$ to $68/100$. Shrinking $\gamma(N) = 0.45\sqrt{\ln 4096 / \ln N}$ suppresses the tail growth, holding \texttt{err\_mean} flat in $[0.3967, 0.4076]$ and restoring $100/100$ exact recovery at $N = 2^{17}$ and $2^{18}$ ($3.600N\text{--}3.642N$ queries). Finally, \texttt{evk} achieves $20/20$ exact ($6{,}826.20 \pm 31.69$q, $3.64\,\mathrm{s}$) and \texttt{threshold} ($P=3$, $\sigma_{\mathrm{smudge}}=10^{-4}$, $0$ Galois keys) recovers $\sk_0$ in $10/10$ trials ($13{,}403.50 \pm 30.27$q, $6.17\,\mathrm{s}$).
 
 \begin{table*}[t]
 \centering
@@ -794,24 +840,25 @@ $\sigma_{\mathrm{flood}}$ & \texttt{c2s} ($B=1, p=2/3$) & \texttt{grouptest} ($h
 \end{table*}
 
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering
-\caption{$N$-independence confirmation (\texttt{noc2s}, $\gamma=0.45, p=2/3$, Exp.~6).}
+\caption{$N$-scaling and adaptive $\gamma(N) = 0.45\sqrt{\ln 4096/\ln N}$ shrink (\texttt{noc2s}, $p=2/3$, 100 trials/cell).}
 \label{tab:nindep}
 \scriptsize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{rrccrr}
+\begin{tabular}{rrcccccc}
 \toprule
-$\log N$ & $N$ & \textbf{Exact} & \textbf{Ratio ($Q/N$)} & \texttt{max\_coeff\_err} & \textbf{Wall Time} \\
+$\log N$ & $N$ & \textbf{Fixed ($\gamma=0.45$)} & \textbf{Fixed \texttt{err\_mean}} & \textbf{Fixed $Q/N$} & \textbf{Adaptive $\gamma(N)$} & \textbf{Adapt.\ Exact} & \textbf{Adapt.\ \texttt{err\_mean} / $Q/N$} \\
 \midrule
-12 & 4,096 & 5/5 & 3.248--3.272 & 0.363--0.435 & $10.51 \pm 0.58\,\mathrm{s}$ \\
-13 & 8,192 & 5/5 & 3.271--3.286 & 0.386--0.490 & $46.27 \pm 2.45\,\mathrm{s}$ \\
-14 & 16,384 & 3/3 & 3.269--3.279 & 0.396--0.421 & $168.26 \pm 31.47\,\mathrm{s}$ \\
-15 & 32,768 & 1/1 & 3.278 & 0.473 & $938.77\,\mathrm{s}$ \\
-16 & 65,536 & 1/1 & 3.271 & 0.485 & $2{,}767.92\,\mathrm{s}$ \\
+12 & 4,096 & 100/100 & 0.4024 & $3.349N$ & 0.4500 & \textbf{100/100} & 0.3967 / $3.349N$ \\
+13 & 8,192 & 99/100 & 0.4220 & $3.349N$ & 0.4323 & \textbf{99/100} & 0.4035 / $3.407N$ \\
+14 & 16,384 & 97/100 & 0.4324 & $3.349N$ & 0.4166 & \textbf{100/100} & 0.3985 / $3.460N$ \\
+15 & 32,768 & 91/100 & 0.4513 & $3.349N$ & 0.4025 & \textbf{98/100} & 0.4076 / $3.510N$ \\
+16 & 65,536 & 89/100 & 0.4654 & $3.349N$ & 0.3897 & \textbf{99/100} & 0.4042 / $3.557N$ \\
+17 & 131,072 & 81/100 & 0.4815 & $3.349N$ & 0.3781 & \textbf{100/100} & 0.4012 / $3.600N$ \\
+18 & 262,144 & 68/100 & 0.4973 & $3.349N$ & 0.3674 & \textbf{100/100} & 0.4045 / $3.642N$ \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
 
 \begin{figure}[t]
@@ -887,23 +934,25 @@ $\log N$ & $N$ & \textbf{Exact} & \textbf{Ratio ($Q/N$)} & \texttt{max\_coeff\_e
     xmode=log,
     log basis x=2,
     xlabel={Ring Dimension $N$},
-    ylabel={\texttt{max\_coeff\_err} (max over trials)},
-    xmin=4096, xmax=65536, ymin=0, ymax=0.65,
-    xtick={4096,8192,16384,32768,65536},
-    xticklabels={$2^{12}$,$2^{13}$,$2^{14}$,$2^{15}$,$2^{16}$},
-    legend pos=south east,
+    ylabel={Mean Max Coeff.\ Error},
+    xmin=4096, xmax=262144, ymin=0.35, ymax=0.55,
+    xtick={4096,8192,16384,32768,65536,131072,262144},
+    xticklabels={$2^{12}$,$2^{13}$,$2^{14}$,$2^{15}$,$2^{16}$,$2^{17}$,$2^{18}$},
+    legend pos=north west,
     legend style={font=\tiny},
     label style={font=\scriptsize},
     tick label style={font=\scriptsize},
     grid=major
 ]
-\addplot[mark=*, blue, thick] coordinates {(4096,0.435)(8192,0.490)(16384,0.421)(32768,0.473)(65536,0.485)};
-\addlegendentry{Measured \texttt{max\_coeff\_err}}
-\addplot[red, dashed, thick] coordinates {(4096,0.5)(65536,0.5)};
+\addplot[mark=*, blue, thick] coordinates {(4096,0.4024)(8192,0.4220)(16384,0.4324)(32768,0.4513)(65536,0.4654)(131072,0.4815)(262144,0.4973)};
+\addlegendentry{Fixed $\gamma=0.45$}
+\addplot[mark=square*, teal, thick] coordinates {(4096,0.3967)(8192,0.4035)(16384,0.3985)(32768,0.4076)(65536,0.4042)(131072,0.4012)(262144,0.4045)};
+\addlegendentry{Adaptive $\gamma(N)$}
+\addplot[red, dashed, thick] coordinates {(4096,0.5)(262144,0.5)};
 \addlegendentry{Rounding threshold $0.5$}
 \end{axis}
 \end{tikzpicture}
-\caption{$N$-independence confirmation (Experiment 6): \texttt{max\_coeff\_err} remains flat below $0.5$ from $N=4096$ to $N=65536$.}
+\caption{$N$-scaling up to $N=2^{18}$ ($100$ trials/cell): fixed $\gamma=0.45$ approaches $0.5$ ($68/100$ exact), whereas adaptive $\gamma(N) = \Theta(1/\sqrt{\ln N})$ holds error flat around $0.40$ ($100/100$ exact at $2^{18}$).}
 \label{fig:nindep_curve}
 \end{figure}
 
@@ -947,9 +996,9 @@ To confirm the analytical slot-margin and modulus bounds, we observe across all 
 \toprule
 \textbf{Attack} & \textbf{Setting} & \textbf{Exact} & \textbf{Queries ($\mu \pm \sigma$)} & \textbf{Time ($\mu \pm \sigma$)} \\
 \midrule
-\texttt{active\_biht} & $h=128, c=6.0$ & 1/20 & $1{,}536.00 \pm 0.00$ & $5.0159 \pm 0.8369\,\mathrm{s}$ \\
-\texttt{active\_biht} & $h=128, c=7.0$ & 17/20 & $1{,}792.00 \pm 0.00$ & $6.0128 \pm 0.8502\,\mathrm{s}$ \\
-\texttt{active\_biht} & $h=128, c=8.0$ & \textbf{20/20} & $\mathbf{2{,}048.00 \pm 0.00}$ & $5.5212 \pm 1.3902\,\mathrm{s}$ \\
+\texttt{active\_biht} & $h=128, c=6.0$ & 9/100 & $1{,}536.00 \pm 0.00$ & $1.7183 \pm 0.1810\,\mathrm{s}$ \\
+\texttt{active\_biht} & $h=128, c=7.0$ & 91/100 & $1{,}792.00 \pm 0.00$ & $2.4195 \pm 0.6795\,\mathrm{s}$ \\
+\texttt{active\_biht} & $h=128, c=8.0$ & \textbf{100/100} & $\mathbf{2{,}048.00 \pm 0.00}$ & $2.9285 \pm 0.7638\,\mathrm{s}$ \\
 \texttt{flood\_biht} & $h=128, \sigma=0.01, \mathrm{maj}=3$ & \textbf{10/10} & $7{,}680.00 \pm 0.00$ & $14.3720 \pm 2.0056\,\mathrm{s}$ \\
 \texttt{flood\_c2s} & $p=2/3, \sigma=0.20, \mathrm{maj}=7$ & \textbf{10/10} & $47{,}789.00 \pm 144.78$ & $38.4084 \pm 9.8200\,\mathrm{s}$ \\
 \texttt{flood\_c2s} & $p=2/3, \sigma=0.25, \mathrm{maj}=11$ & 0/5 & $82{,}385.60 \pm 211.67$ & $32.8098 \pm 2.7211\,\mathrm{s}$ \\
@@ -960,6 +1009,55 @@ To confirm the analytical slot-margin and modulus bounds, we observe across all 
 \end{table*}
 
 
+\subsection{Flooding \texorpdfstring{$N$}{N}-Dependence and Utility Cost}
+To test whether noise flooding scales to practical ring dimensions without destroying honest computation, we sweep $N \in \{4096, 8192, 16384, 32768\}$, $\sigma_{\mathrm{flood}} \in [0, 0.40]$, and majority vote $m \in \{1, 3, 7, 11\}$ ($100$ trials/cell) alongside an honest Lattigo v6 CKKS logistic-regression inference workload ($2{,}048$ samples, $\log Q=[35,30^4], \log\Delta=30$). Table~\ref{tab:e5_utility} shows that while larger $N$ amplifies the per-ciphertext false-oracle rate $P_{\mathrm{fo}}$ (shifting `flood\_c2s` $\mathrm{maj}=7$ at $\sigma_{\mathrm{flood}}=0.20$ from $100/100$ at $N=4096$ to $98/100$ at $N=8192$, $49/100$ at $N=16384$, and $0/100$ at $N=32768$, where $\mathrm{maj}=11$ still achieves $42/100$), achieving $\sigma_{\mathrm{flood}} \ge 0.20\text{--}0.25$ collapses honest inference accuracy from $100.00\%$ ($5.22$ effective precision bits) down to $71.97\%$ ($2.27$ bits) at $\sigma=0.20$ and $68.75\%$ ($1.94$ bits) at $\sigma=0.25$.
+
+\begin{table*}[t]
+\centering
+\caption{Noise-flooding $N$-dependence (`flood\_c2s`, 100 trials/cell) vs.\ honest CKKS logistic-regression utility ($2{,}048$ samples).}
+\label{tab:e5_utility}
+\scriptsize
+\begin{tabular}{r|cccc|cccc}
+\toprule
+$\sigma_{\mathrm{flood}}$ & \textbf{$N=4096$} ($\mathrm{maj}=7$) & \textbf{$N=8192$} ($\mathrm{maj}=7$) & \textbf{$N=16384$} ($\mathrm{maj}=11$) & \textbf{$N=32768$} ($\mathrm{maj}=11$) & \textbf{Max $L_\infty$ Err} & \textbf{RMSE} & \textbf{Eff.\ Bits} & \textbf{Task Acc.} \\
+\midrule
+0.00 & 100/100 & 100/100 & 100/100 & 100/100 & 0.0391 & 0.02674 & 5.22 & 100.00\% \\
+0.05 & 100/100 & 100/100 & 100/100 & 100/100 & 0.2272 & 0.05761 & 4.12 & 90.43\% \\
+0.10 & 100/100 & 100/100 & 100/100 & 100/100 & 0.3679 & 0.10182 & 3.30 & 83.25\% \\
+0.15 & 100/100 & 100/100 & 100/100 & 100/100 & 0.5451 & 0.15611 & 2.68 & 77.44\% \\
+0.20 & \textbf{100/100} & \textbf{98/100} & \textbf{100/100} & 42/100 & 0.6783 & 0.20738 & \textbf{2.27} & \textbf{71.97\%} \\
+0.25 & 0/100 & 0/100 & 0/100 & 0/100 & 0.9359 & 0.25972 & \textbf{1.94} & \textbf{68.75\%} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Head-to-Head Baseline Comparison}
+Table~\ref{tab:e6_head2head} compares our attacks directly against Bian et al.~\cite{bian2026reaction} under identical Lattigo v6 RLWE parameters, secret distributions, and oracle thresholds. Across every regime, our radix-packed $\CtS$ and Hwang GBSA cut queries below the baseline while our \texttt{noc2s} and Active BIHT modes eliminate Galois keys altogether.
+
+\begin{table*}[t]
+\centering
+\caption{Head-to-head comparison against Bian et al.~\cite{bian2026reaction} under identical Lattigo v6 parameters.}
+\label{tab:e6_head2head}
+\scriptsize
+\begin{tabular}{lllccc}
+\toprule
+\textbf{Regime} & \textbf{Method} & \textbf{Galois Keys} & \textbf{Exact} & \textbf{Queries ($\mu \pm \sigma$)} & \textbf{Wall Time ($\mu \pm \sigma$)} \\
+\midrule
+Dense $N=4096, p=2/3$ & Bian et al.~\cite{bian2026reaction} ($B=1$) & $\CtS$ & 10/10 & $6{,}825.60 \pm 34.71$ & $37.69 \pm 5.34\,\mathrm{s}$ \\
+Dense $N=4096, p=2/3$ & Ours \texttt{c2s} ($B=8$) & $\CtS$ & \textbf{20/20} & $\mathbf{6{,}525.00 \pm 8.05}$ & $4.66 \pm 0.07\,\mathrm{s}$ \\
+Dense $N=4096, p=2/3$ & Ours \texttt{noc2s} ($\gamma=0.45$) & \textbf{0 (None)} & 20/20 & $13{,}346.65 \pm 41.33$ & $9.83 \pm 0.08\,\mathrm{s}$ \\
+\midrule
+Sparse $N=4096, h=128$ & Bian et al.~\cite{bian2026reaction} (\texttt{gt}) & $\CtS$ & 10/10 & $1{,}060.90 \pm 17.91$ & $4.76 \pm 0.11\,\mathrm{s}$ \\
+Sparse $N=4096, h=128$ & Ours \texttt{grouptest} (GBSA) & $\CtS$ & \textbf{20/20} & $\mathbf{827.00 \pm 5.17}$ & $3.18 \pm 0.02\,\mathrm{s}$ \\
+Sparse $N=4096, h=128$ & Ours \texttt{noc2s} BIHT ($c=12$) & \textbf{0 (None)} & 20/20 & $3{,}072.00 \pm 0.00$ & $2.64 \pm 0.05\,\mathrm{s}$ \\
+Sparse $N=4096, h=128$ & Ours \texttt{active\_biht} ($c=8$) & \textbf{0 (None)} & \textbf{20/20} & $\mathbf{2{,}048.00 \pm 0.00}$ & $1.92 \pm 0.04\,\mathrm{s}$ \\
+\midrule
+Sparse $N=16384, h=128$ & Bian et al.~\cite{bian2026reaction} (\texttt{gt}) & $\CtS$ & 3/3 & $1{,}436.33 \pm 29.77$ & $25.47 \pm 0.64\,\mathrm{s}$ \\
+Sparse $N=16384, h=128$ & Ours \texttt{grouptest} (GBSA) & $\CtS$ & \textbf{10/10} & $\mathbf{1{,}086.70 \pm 6.78}$ & $17.44 \pm 0.19\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
 \section{Countermeasures}
 Reaction leakage can be addressed at several layers. Below, we present two deployment-compatible mitigations and evaluate three alternative defenses that exhibit fundamental limitations.
 
@@ -967,7 +1065,7 @@ Reaction leakage can be addressed at several layers. Below, we present two deplo
 
 \textbf{Bounding and Monitoring Reactions.} When response standardization is infeasible, bounding the number of admissibility reactions per secret key provides a cheap complementary defense. Key recovery requires resolving enough coordinates (or Fourier slots) that the residual instance falls into LLL range or crosses the BIHT phase transition ($c \approx 7\text{--}8$); capping reactions below this threshold prevents full recovery. Even without a hard cap, our attacks induce $\sim 50\%$ rejection rates over hundreds to thousands of queries, yielding a strong statistical detection signal via per-key failure-rate monitoring.
 
-\textbf{Noise and Parameter Modifications.} Violating the slot-margin condition via parameter tuning is fragile because it directly degrades CKKS correctness on honest evaluations. Moreover, standard $\mathrm{IND\text{-}CPA}^D$ smudging ($\|e_{\mathrm{smdg}}\|_\infty \ll \Delta$) does not stop our $\CtS$ attack: our isolated slot reaches amplitude $\alpha = 4$ (or $\alpha^* = 2$), requiring flooding $\sigma_{\mathrm{flood}} \ge 0.25$ to defeat majority-voted $\CtS$ (Experiment~5 and Table~\ref{tab:novel}), which severely degrades CKKS precision.
+\textbf{Noise and Parameter Modifications.} Violating the slot-margin condition via parameter tuning is fragile because it directly degrades CKKS correctness on honest evaluations. Moreover, standard $\mathrm{IND\text{-}CPA}^D$ smudging ($\|e_{\mathrm{smdg}}\|_\infty \ll \Delta$) does not stop our $\CtS$ attack: our isolated slot reaches amplitude $\alpha = 4$ (or $\alpha^* = 2$), requiring flooding $\sigma_{\mathrm{flood}} \ge 0.25$ to defeat majority-voted $\CtS$ (Table~\ref{tab:e5_utility}), which collapses CKKS logistic-regression accuracy from $100.00\%$ down to $68.75\%$ ($1.94$ effective bits).
 
 \textbf{Changing Cyclotomic Rings.} Our attacks rely on the public-key shift $(-b, -a+\Delta)$ or noiseless probe $(0,\Delta)$ and either $\CtS_\Delta$ or direct Fourier evaluation, remaining agnostic to the splitting behavior of $X^N + 1$. Migrating to non-power-of-two cyclotomics sacrifices optimized NTT pipelines without closing the reaction channel if an analogous embedding transform exists.
 
