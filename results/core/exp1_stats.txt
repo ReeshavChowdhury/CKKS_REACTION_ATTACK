@@ -1,0 +1,18 @@
+STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=100/100 queries_mean=3072.00 queries_std=0.00 wall_mean=4.4047 wall_std=1.0102 flip=0.0000 maj=1 flood=0.0000
+STATS mode=noc2s secret=ternary-h32 logn=12 N=4096 trials=100 exact=100/100 queries_mean=768.00 queries_std=0.00 wall_mean=2.9432 wall_std=0.3397 flip=0.0000 maj=1 flood=0.0000
+STATS mode=noc2s secret=ternary-h64 logn=12 N=4096 trials=100 exact=100/100 queries_mean=1536.00 queries_std=0.00 wall_mean=3.0994 wall_std=0.8371 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=gaussian-s3.2 logn=12 N=4096 trials=20 exact=20/20 queries_mean=15384.95 queries_std=69.24 wall_mean=21.6345 wall_std=8.9952 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=ternary-p0.666667 logn=14 N=16384 trials=10 exact=10/10 queries_mean=26123.10 queries_std=17.11 wall_mean=61.1653 wall_std=8.5583 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=ternary-p0.5 logn=12 N=4096 trials=100 exact=100/100 queries_mean=6144.20 queries_std=33.28 wall_mean=9.6084 wall_std=1.9116 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=ternary-p0.9 logn=12 N=4096 trials=100 exact=100/100 queries_mean=5775.25 queries_std=32.09 wall_mean=10.4274 wall_std=3.0239 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=ternary-p0.333333 logn=12 N=4096 trials=100 exact=100/100 queries_mean=5241.56 queries_std=57.70 wall_mean=8.8348 wall_std=2.0962 flip=0.0000 maj=1 flood=0.0000
+STATS mode=c2s secret=ternary-p0.666667 logn=12 N=4096 trials=100 exact=100/100 queries_mean=6529.72 queries_std=11.17 wall_mean=13.3320 wall_std=5.0877 flip=0.0000 maj=1 flood=0.0000
+adaptive STATS mode=grouptest secret=ternary-h128 logn=12 N=4096 trials=100 exact=100/100 queries_mean=845.80 queries_std=4.90 wall_mean=10.3530 wall_std=6.7435 flip=0.0000 maj=1 flood=0.0000
+adaptive STATS mode=grouptest secret=ternary-h32 logn=12 N=4096 trials=100 exact=100/100 queries_mean=284.16 queries_std=3.13 wall_mean=3.7675 wall_std=2.4789 flip=0.0000 maj=1 flood=0.0000
+adaptive STATS mode=grouptest secret=ternary-h64 logn=12 N=4096 trials=100 exact=100/100 queries_mean=493.65 queries_std=4.87 wall_mean=4.1547 wall_std=2.0878 flip=0.0000 maj=1 flood=0.0000
+STATS mode=grouptest secret=ternary-h128 logn=12 N=4096 trials=100 exact=100/100 queries_mean=827.13 queries_std=5.05 wall_mean=7.3155 wall_std=6.9777 flip=0.0000 maj=1 flood=0.0000
+STATS mode=grouptest secret=ternary-h32 logn=12 N=4096 trials=100 exact=100/100 queries_mean=268.86 queries_std=2.66 wall_mean=4.6790 wall_std=1.4831 flip=0.0000 maj=1 flood=0.0000
+STATS mode=grouptest secret=ternary-h64 logn=12 N=4096 trials=100 exact=100/100 queries_mean=476.69 queries_std=3.46 wall_mean=4.6014 wall_std=4.2912 flip=0.0000 maj=1 flood=0.0000
+STATS mode=grouptest secret=ternary-h128 logn=14 N=16384 trials=20 exact=20/20 queries_mean=1085.85 queries_std=5.02 wall_mean=30.6803 wall_std=25.2962 flip=0.0000 maj=1 flood=0.0000
+STATS mode=grouptest secret=ternary-h128 logn=16 N=65536 trials=10 exact=10/10 queries_mean=1339.80 queries_std=5.01 wall_mean=89.2843 wall_std=2.1328 flip=0.0000 maj=1 flood=0.0000
+STATS mode=noc2s secret=ternary-p0.666667 logn=12 N=4096 trials=20 exact=19/20 queries_mean=13336.15 queries_std=35.49 wall_mean=12.5809 wall_std=1.6350 flip=0.0000 maj=1 flood=0.0000

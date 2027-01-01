@@ -1,0 +1,1118 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.14}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{url}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\Oreact}{\mathcal{O}_{\mathrm{react}}}
+\newcommand{\Decode}{\mathsf{Decode}}
+\newcommand{\Encode}{\mathsf{Encode}}
+\newcommand{\Enc}{\mathsf{Enc}}
+\newcommand{\Dec}{\mathsf{Dec}}
+\newcommand{\Eval}{\mathsf{Eval}}
+\newcommand{\Setup}{\mathsf{Setup}}
+\newcommand{\CtS}{\mathsf{C2S}}
+\newcommand{\ct}{\mathsf{ct}}
+\newcommand{\pk}{\mathsf{pk}}
+\newcommand{\sk}{\mathsf{sk}}
+\newcommand{\evk}{\mathsf{evk}}
+\newcommand{\rotk}{\mathsf{rotk}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+\renewcommand{\C}{\mathbb{C}}
+
+\begin{document}
+
+\title{Beyond Optimal-Query C2S: Galois-Free, Active, and Flooding-Resilient Reaction Attacks on CKKS Deployments}
+
+\author{
+\IEEEauthorblockN{Reeshav Chowdhury}
+\IEEEauthorblockA{University of Nebraska--Lincoln\\
+\textit{CKKS\_attack Research Artifact}}
+}
+
+\maketitle
+
+\begin{abstract}
+Cloud services increasingly use Fully Homomorphic Encryption (FHE) to compute on sensitive user data without ever seeing it in plaintext. In the CKKS scheme---the standard FHE construction for approximate real- and complex-number arithmetic---a client encrypts data, lets an untrusted server run a computation, and then decrypts the result. Because real applications must guard against corrupted or out-of-range outputs, the client typically checks whether the decrypted numbers stay within an expected range before continuing. Even if the client never reveals the decrypted numbers themselves, simply leaking \emph{one bit}---whether the output passed or failed this check---creates a dangerous ``reaction oracle.''
+
+Prior work~\cite{bian2026reaction} showed that a malicious server can exploit this 1-bit check to recover the client's secret key, but only under strict assumptions: the server needed special Coefficient-to-Slot ($\CtS$) rotation keys, a noise-free deterministic oracle, $1.667N$ queries for standard dense ternary secrets, and over $25$ minutes of lattice reduction for sparse keys. In this paper, we remove every one of these assumptions while leaving the underlying RLWE cryptography unbroken.
+
+First, when $\CtS$ keys are present, we pack multiple secret coefficients into a single query using entropy-guided radix encoding ($B=8$), reducing dense queries to $6{,}529.72 \pm 11.17$ at $N=4096$ ($1.005\times$ the Shannon entropy limit). For sparse keys, a binary-shifted $\{0,1\}$ lattice formulation cuts offline LLL solving time at weight $h=128$ from $1{,}521\,\mathrm{s}$ down to $3.11\text{--}3.20\,\mathrm{s}$ ($>400\times$ faster). Second, when \emph{zero Galois keys} are published, we introduce an $N$-independent direct Fourier quantization attack (\texttt{noc2s}) that recovers dense keys up to $N=65{,}536$, alongside passive and two-stage active 1-bit compressed sensing (BIHT) attacks that recover $h=128$ sparse keys in $2{,}048$ queries ($0.500N$). Third, we show that clients who never publish a public key ($\pk$), $(P,P)$-threshold CKKS parties, and defenses using decryption noise flooding up to $\sigma_{\mathrm{flood}} = 0.20$ all remain vulnerable. All attacks and defenses are validated end-to-end in Lattigo v6 with reproducible scripts and multi-trial statistics.
+\end{abstract}
+
+\section{Introduction}
+Fully Homomorphic Encryption (FHE)~\cite{gentry2009fully} enables arbitrary computations over encrypted data without decrypting intermediate states. This capability makes FHE a foundational primitive for privacy-preserving outsourced computation, including encrypted machine learning inference, private database queries, and cloud-based data analytics~\cite{cheon2017homomorphic,ao2024autofhe,chillotti2020tfhe}. In a typical outsourcing workflow, a client $\mathcal{C}$ encrypts an input message $m$ under a public key $\pk$ (or secret key $\sk$) and transmits $\ct_{\mathrm{in}}$ to an untrusted cloud server $\mathcal{S}$. The server evaluates a homomorphic circuit $\Phi$ and returns $\ct_{\mathrm{out}}$, which $\mathcal{C}$ decrypts and decodes to recover an approximation of $\Phi(m)$.
+
+In idealized cryptographic models, $\mathcal{C}$ decrypts and consumes $\ct_{\mathrm{out}}$ unconditionally. In real-world deployments, however, FHE applications routinely enforce post-decoding admissibility checks---for instance, verifying that decoded class logits, pre-softmax scores, fixed-point values, or protocol residuals lie within an expected numerical range---before consuming the output or continuing a multi-round workflow. Such input validation is a standard defensive-programming practice, yet decryption-dependent error handling has repeatedly been shown to leak secret information starting with Bleichenbacher's adaptive padding-oracle attack~\cite{bleichenbacher1998chosen} and extending to modern lattice-based schemes~\cite{chaturvedi2024ask,hu2020ind}. Whenever the client's response to a failed admissibility check (such as an explicit abort, a retry request, or an error flag) becomes observable to $\mathcal{S}$, that outward behavior acts as a \emph{1-bit reaction oracle} $\Oreact$.
+
+The crucial insight is that such an oracle need not reveal plaintexts directly, nor must the adversary break the hardness of Ring Learning With Errors (RLWE) or the IND-CPA security of CKKS. It reveals strictly whether a submitted ciphertext satisfies the client's validity predicate. To see why even a 1-bit validity check leaks the secret key, consider a simple toy example: let $s$ be the client's secret key, and suppose a valid ciphertext $(a, b)$ satisfies $b - a s \equiv m + e \pmod{q}$ for small noise $e$. If the server guesses a candidate ring element $u$ and multiplies the discrepancy by a large public perturbation $t$, forming $(a' = a + t,\; b' = b + u t)$, then decryption yields:
+\[
+b' - a' s \equiv t(u - s) + m + e \pmod{q}.
+\]
+If the guess is exact ($u = s$), the perturbation cancels and the ciphertext remains admissible; if $u \neq s$, the $t(u-s)$ term blows up past the admissibility threshold $\tau$ with high probability. While brute-forcing $u \in \{-1,0,1\}^N$ takes $3^N$ queries, our structured attacks reduce this to $O(N)$ or even $O(h \log(N/h))$ queries.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.9cm,
+    box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, inner sep=4pt, fill=gray!8},
+    arr/.style={-{Stealth[length=2mm]}, semithick}
+]
+\node[box, minimum width=2.3cm] (S) {\textbf{Malicious Server} ($\mathcal{S}$)\\Knows $\pk$ and/or $\evk$};
+\node[box, right=1.25cm of S, minimum width=2.3cm] (C) {\textbf{Honest Client} ($\mathcal{C}$)\\Holds $\sk$ (or share $\sk_p$)};
+\node[box, below=0.6cm of C, minimum width=2.3cm] (O) {Admissibility Check\\$\|\Decode(\ct)\|_\infty \le \tau$?};
+\node[box, below=0.6cm of S, minimum width=2.3cm] (K) {Adaptive Bisection /\\BIHT / $\{0,1\}$ LWE\\$\Rightarrow$ \textbf{Recover $\sk$}};
+
+\draw[arr] (S) -- node[above, font=\tiny, align=center]{1. Probe $\ct_1 = (-b, -a+\Delta)$\\or noiseless $(0,\Delta)$} (C);
+\draw[arr] (C) -- node[right, font=\tiny]{2. $\Dec$ + flood} (O);
+\draw[arr] (O) -- node[above, font=\tiny, align=center]{3. 1-bit reaction\\(valid / invalid)} (K);
+\draw[arr] (K) -- (S);
+\end{tikzpicture}
+\caption{Conceptual overview of the CKKS 1-bit reaction attack scenario across $\CtS$, Galois-free (\texttt{noc2s}), zero-$\pk$, and threshold deployments.}
+\label{fig:scenario}
+\end{figure}
+
+To illustrate this setting, Fig.~\ref{fig:scenario} depicts a client $\mathcal{C}$ outsourcing $\Phi$ to a server $\mathcal{S}$. The server crafts a probe ciphertext from public material ($\pk$ and/or $\evk$), submits randomized queries, and observes the client's 1-bit accept/reject reaction.
+
+\subsection{Attacks on Secure Outsourced Computation}
+Security analyses of FHE-based outsourced computation fall broadly into two classes. The first class studies primitive-level security independent of application protocol flow, including cryptanalysis of RLWE and distinguishing attacks under IND-CPA or $\mathrm{IND\text{-}CPA}^D$~\cite{cheon2024attacks,li2021security,albrecht2015concrete}. In particular, CKKS satisfies IND-CPA under standard RLWE assumptions, and recent work has focused on bounding smudging noise in $\mathrm{IND\text{-}CPA}^D$~\cite{bergamaschi2025revisiting}.
+
+The second class examines protocol-level and deployment-level leakage where a malicious server deviates from honest circuit evaluation. While much of applied FHE assumes an honest-but-curious evaluator, this assumption is often overly optimistic in cloud deployments. A malicious evaluator can actively manipulate computation, submitting carefully crafted ciphertexts to observe how the client reacts---whether it accepts, rejects, retries, or leaks an abort signal. Even when the oracle returns only a single bit per query, adaptive probing recovers the entire secret key.
+
+\subsection{Limitations of Prior Reaction Attacks}
+Early reaction-based key-recovery attacks targeted exact FHE schemes such as TFHE, FHEW, BGV, and BFV~\cite{chaturvedi2022practical,chaturvedi2024ask,checri2024practical}. Those methods often relied on repeating a fixed ciphertext while incrementing a single perturbation parameter, creating strong query-to-query correlations detectable by transcript inspection, and failing under approximate CKKS noise. Recently, Bian et al.~\cite{bian2026reaction} introduced the first polynomial-query reaction attack on CKKS using a public-key shift $\ct^{(1)} = (a - \Delta, b)$ and a public Coefficient-to-Slot ($\CtS_\Delta$) transform. However, four fundamental gaps remain:
+\begin{enumerate}
+    \item \textbf{Dependence on $\CtS$ Galois keys:} Prior CKKS reaction attacks fail completely if the server does not hold the full automorphism key set for $\CtS_\Delta$. Shallow leveled CKKS workloads (e.g., encrypted neural network inference without bootstrapping) do not release $\CtS$ rotation keys.
+    \item \textbf{Suboptimal dense and sparse query efficiency:} Per-coefficient probing requires $N + |S| \approx 1.667N$ queries for $p=2/3$ ternary secrets (above Shannon entropy $H(s) \approx 1.585N$), and sparse LLL recovery on $\{-1,+1\}^h$ takes $1{,}521\,\mathrm{s}$ at $h=128$ ($\sim 25$ minutes).
+    \item \textbf{Brittleness to noisy or flooded oracles:} Prior work assumes a noiseless deterministic oracle ($\varepsilon = 0, \sigma_{\mathrm{flood}} = 0$). Real reaction channels exhibit bit flips and decryption noise flooding.
+    \item \textbf{Unexplored CKKS deployment models:} Zero-$\pk$ symmetric-outsourcing clients (publishing only $\evk$) and $(P,P)$-threshold CKKS deployments (with per-party partial decryption) remain unanalyzed.
+\end{enumerate}
+
+These limitations motivate our central research question:
+\begin{quote}\itshape
+Can 1-bit validity reactions recover full CKKS secret keys \textbf{without} $\CtS$ Galois keys, \textbf{without} public keys, in \textbf{threshold} deployments, and \textbf{under decryption noise flooding}---while tightly matching Shannon entropy and active 1-bit compressed-sensing bounds?
+\end{quote}
+
+\subsection{Our Contributions and Overview}
+We answer this question affirmatively across four algorithmic and systems contributions within the CKKS 1-bit reaction model (summarized in Table~\ref{tab:headline}):
+\begin{itemize}
+    \item \textbf{Entropy-Optimal \& Hybrid $\{0,1\}$ $\CtS$ Attacks:} Entropy-guided radix packing ($B=8$) achieves $6{,}529.72 \pm 11.17$ queries ($1.005 \times H(s)$) for $p=2/3$ at $N=4096$. Combining \texttt{skip-k} partial querying with a \emph{binary-shifted $\{0,1\}$ Sign-LWE} embedding ($s_S = 2u_S - \mathbf{1}_S$) halves $\|u_S\|^2$ and solves $K=128$ in $3.11\text{--}3.20\,\mathrm{s}$ independently of $N \in \{4096, 8192, 16384\}$ (a $>400\times$ speedup over~\cite{bian2026reaction}).
+    \item \textbf{Zero-Galois-Key (\texttt{noc2s}) Theory \& Active 1-Bit CS:} For dense secrets, we prove an \emph{$N$-independence theorem} for direct Fourier quantization + Wiener-MMSE inverse DFT, confirmed up to $N=65{,}536$ (\texttt{max\_coeff\_err} $\le 0.490 < 0.5$). For sparse secrets ($h \ll N$), we map the $2{,}500$-trial BIHT phase transition ($c_{\mathrm{crit}} \approx 7\text{--}8$, $100/100$ at $c=12$) and introduce \emph{Two-Stage Active-Learning BIHT}, cutting the $100\%$-exact threshold at $h=128$ from $3{,}072$ ($c=12$) to $2{,}048$ queries ($c=8$, $0.500N$) with $0$ Galois keys.
+    \item \textbf{Zero-$\pk$ and Threshold CKKS Attacks:} Using the noiseless probe $\ct_{\mathrm{probe}} = (0, \Delta)$ and plaintext subtraction, we recover $100\%$ of $s$ when $\pk$ is unpublished ($20/20$ exact, $6{,}826.20 \pm 31.69$ queries), and recover individual party shares $\sk_0$ in $P=3$ threshold CKKS with $0$ Galois keys under smudging noise $\sigma_{\mathrm{smudge}} = 10^{-4}$ ($10/10$ exact, $13{,}403.50 \pm 30.27$ queries).
+    \item \textbf{Noisy-Oracle \& Noise-Flooding Characterization and Bypass:} We pinpoint the flooding cliff ($\sigma_{\mathrm{flood}} = 0.01$ for naive BIHT, $\sigma_{\mathrm{flood}} = 0.20$ for $B=1$ $\CtS$) and defeat both via compact-radius BIHT ($R=80.0$, $\mathrm{maj}=3$, $10/10$ at $\sigma_{\mathrm{flood}}=0.01$) and optimal-margin $\CtS$ ($\alpha^*=2.0$, $\mathrm{maj}=7$, $10/10$ at $\sigma_{\mathrm{flood}}=0.20$).
+\end{itemize}
+
+\begin{table*}[t]
+\centering
+\caption{Summary of CKKS reaction attacks evaluated in Lattigo v6 ($N=4096$ unless noted).}
+\label{tab:headline}
+\scriptsize
+\begin{tabular}{lccccrr}
+\toprule
+\textbf{Attack Family} & \textbf{Galois Keys} & \textbf{$\pk$?} & \textbf{Secret} & \textbf{Exact} & \textbf{Queries ($\mu \pm \sigma$)} & \textbf{Wall Time} \\
+\midrule
+Baseline $\CtS$ ($B=1$)~\cite{bian2026reaction} & $\CtS$ & Yes & $p=2/3$ & 20/20 & $6{,}824.45 \pm 19.30$ & $40.17\,\mathrm{s}$ \\
+\textbf{Radix $\CtS$ ($B=8$)} & $\CtS$ & Yes & $p=2/3$ & 100/100 & $\mathbf{6{,}529.72 \pm 11.17}$ & $13.33\,\mathrm{s}$ \\
+\textbf{Hybrid \texttt{skip-k=128} + $\{0,1\}$ LWE} & $\CtS$ & Yes & $p=2/3$ & 5/5 & $\mathbf{6{,}304\text{--}6{,}321}$ & $6.9\,\mathrm{s} + 3.16\,\mathrm{s}$ \\
+\textbf{Group Testing (Hwang GBSA)} & $\CtS$ & Yes & $h=128$ ($N=65536$) & 10/10 & $\mathbf{1{,}339.80 \pm 5.01}$ ($0.0204N$) & $89.28\,\mathrm{s}$ \\
+\textbf{Direct \texttt{noc2s} (Wiener IDFT)} & 0 & Yes & $p=2/3$ & 19/20 & $13{,}336.15 \pm 35.49$ & $12.58\,\mathrm{s}$ \\
+\textbf{Passive BIHT ($c=12$)} & 0 & Yes & $h=128$ & 100/100 & $3{,}072.00 \pm 0.00$ & $4.40\,\mathrm{s}$ \\
+\textbf{Active BIHT ($c=8$)} & 0 & Yes & $h=128$ & 20/20 & $\mathbf{2{,}048.00 \pm 0.00}$ ($0.500N$) & $5.52\,\mathrm{s}$ \\
+\textbf{Zero-$\pk$ \texttt{evk}} & $\CtS$ & \textbf{No} & $p=2/3$ & 20/20 & $6{,}826.20 \pm 31.69$ & $3.64\,\mathrm{s}$ \\
+\textbf{Threshold CKKS ($\sk_0$, $P=3$)} & 0 & \textbf{No} & $p=2/3$ & 10/10 & $13{,}403.50 \pm 30.27$ & $6.17\,\mathrm{s}$ \\
+\textbf{Flood-Resilient $\CtS$ ($\sigma=0.20$)} & $\CtS$ & Yes & $p=2/3$ & 10/10 & $47{,}789.00 \pm 144.78$ & $38.41\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{theorem}[Informal Unified Result]
+Let $N$ be the CKKS ring dimension. (i) With public $\CtS$ keys, a ternary secret $s$ is recovered in $1.005 \times H(s)$ queries (or $K$ fewer queries via $3.16\,\mathrm{s}$ $\{0,1\}$ LWE) for dense secrets, and $O(h\log(N/h))$ queries for $h$-sparse secrets. (ii) With \emph{zero} Galois keys, dense secrets are recovered via $N$-independent Wiener-IDFT quantization in $O(N)$ queries, and $h$-sparse secrets are recovered in $2{,}048$ queries ($c=8$ Active BIHT at $h=128$). (iii) Zero-$\pk$, threshold, and flooded ($\sigma_{\mathrm{flood}} \le 0.20$) CKKS deployments remain vulnerable to full or per-share recovery.
+\end{theorem}
+
+\textbf{Scope and Comparison to $\mathrm{IND\text{-}CPA}^D$.} Our attack applies whenever three conditions hold: (i) the client decrypts and decodes evaluator-supplied ciphertexts; (ii) it applies an admissibility predicate to the decoded slots; and (iii) the outcome influences an observable client behavior. As in~\cite{bian2026reaction}, our model is incomparable to $\mathrm{IND\text{-}CPA}^D$~\cite{cheon2024attacks}: $\mathrm{IND\text{-}CPA}^D$ restricts the adversary to legitimate ciphertexts with full decryption access, whereas our adversary submits crafted ciphertexts and observes only an aggregate 1-bit validity signal.
+
+\subsection{Related Work}
+\textbf{IND-CVA Security.} Not specifically in the FHE context, Bleichenbacher~\cite{bleichenbacher1998chosen}, Hall, Goldberg, and Schneier introduced classical reaction attacks on public-key systems. Hu, Sun, and Jiang~\cite{hu2020ind} formalized such attacks through indistinguishability under chosen-ciphertext verification attack (IND-CVA), where the adversary receives a one-bit validity response for adaptively submitted ciphertexts. IND-CVA comes in a non-adaptive and an adaptive form; our attack is adaptive, since its sign-recovery phase (and sparse-secret bisection) chooses each query as a function of previous validity bits. Loftus et al.~\cite{loftus2011ind} showed that FHE can remain vulnerable to IND-CVA even when it satisfies IND-CCA1, because achieving the stronger CCA1 notion does not by itself close the verification channel. Das, Dutta, and Adhikari~\cite{das2013ind} further positioned IND-CVA between IND-CPA and IND-CCA security and related it to models such as IND-CCA1.5.
+
+\textbf{Comparison with Prior Reaction Attacks on FHE.} Zhang, Plantard, and Susilo~\cite{zhang2016reaction} gave the earliest reaction attack on FHE-based outsourced computation, recovering Gentry's secret key by exploiting the bootstrapping key $\Enc(s_i)$ and observing timing differences between $v_i$ and $d_i$ across repeated queries. Their attack is probabilistic and requires averaging many noisy queries per bit. In contrast, our setting is fundamentally different: CKKS publishes no encryption of the secret key, and our queries use either $\pk$ or $\ct_{\mathrm{probe}}=(0,\Delta)$ to produce deterministic (or majority-voted) 1-bit validity reactions.
+
+Chaturvedi et al.~\cite{chaturvedi2022practical,chaturvedi2024ask} and Cheon et al.~\cite{cheon2024attacks} developed reaction and $\mathrm{IND\text{-}CPA}^D$ attacks on exact schemes (TFHE, FHEW, BGV, BFV) by repeatedly submitting perturbed variants of a target ciphertext and using decryption failures as the reaction signal. Because those attacks rely on exact modular arithmetic and deterministic ciphertext reuse, they do not directly apply to approximate CKKS where homomorphic noise blurs deterministic boundaries. Kumazaki and Kaji~\cite{kumazaki2024optimal} studied query-optimal TFHE reaction attacks, whereas Chenal and Tang~\cite{chenal2015key} used public-key shifts assuming an oracle returning exact plaintext bits on exact schemes.
+
+Bian et al.~\cite{bian2026reaction} introduced the first polynomial-query CKKS reaction attack using $\CtS_\Delta$ and $B=1$ probing, proving an $N \log_2 3$ oracle-only lower bound and demonstrating $1.667N$ queries for $p=2/3$ and $O(h\log(N/h))$ group testing. Our work advances that frontier along four axes: (i) removing the $\CtS$ key requirement (\texttt{noc2s}, BIHT, Active BIHT); (ii) tightening dense queries to $1.005 \times H(s)$ via radix packing; (iii) cutting sparse LLL time from $1{,}521\,\mathrm{s}$ to $3.16\,\mathrm{s}$ via binary-shifted $\{0,1\}$ LWE; and (iv) generalizing to noisy, flooded, zero-$\pk$, and threshold CKKS deployments.
+
+\textbf{Other Security Analyses of CKKS.} Noise flooding is the primary defense for $\mathrm{IND\text{-}CPA}^D$ in CKKS~\cite{li2021security,bergamaschi2025revisiting}. Our Experiment~5 and \texttt{flood\_coded} results quantify the exact flooding $\sigma_{\mathrm{flood}}$ required to defeat reaction attacks ($0.25$ for optimal-margin $\CtS$). Physical side-channel and fault-injection attacks~\cite{aydin2022reveal,chillotti2016attacking} require physical access, whereas our attacks use only public keys and 1-bit protocol reactions.
+
+\textbf{Roadmap.} The remainder of the paper is organized as follows. Section~2 reviews RLWE, CKKS encoding/decoding, secret distributions, and the $\CtS_\Delta$ transform. Section~3 develops our unified CKKS reaction framework, progressing from $\CtS$-based radix packing and $\{0,1\}$ Sign-LWE to Galois-free \texttt{noc2s}, Active BIHT, and flooding/zero-$\pk$/threshold attacks. Section~4 presents our multi-trial Lattigo v6 evaluation, Section~5 analyzes countermeasures, and Section~6 concludes.
+
+\section{Preliminaries}
+Let $\Z$ be the integers, and for $q \ge 2$ let $\Z_q = [-q/2, q/2) \cap \Z$ denote centered modular reduction. Unless stated otherwise, logarithms are base $2$. For a positive integer $n$, $[n] := \{0, \dots, n-1\}$. Rounding $\lfloor u \rceil$ is applied coefficient-wise. For a subset $S \subseteq [N]$, $a|_S \in \R^{|S|}$ restricts vector $a$ to coordinates in $S$, and $A|_S$ restricts matrix $A$ to columns in $S$.
+
+Let $R = \Z[X]/\langle X^N + 1 \rangle$ for power-of-two $N$, and $R_q = R / qR$. Because we reduce modulo $X^N + 1$, polynomial multiplication is \emph{negacyclic}: $X^N \equiv -1$, so any product term of degree $N+k$ wraps around as $-X^k$. For $a = \sum_{j=0}^{N-1} a_j X^j \in R$, we identify $a$ with its coefficient vector $(a_0,\dots,a_{N-1}) \in \Z^N$ and define $\|a\|_\infty := \max_j |a_j|$, $\|a\|_1 := \sum_j |a_j|$, $\|a\|_2 := \sqrt{\sum_j a_j^2}$, and the slot norm $\|p\|_\infty^{\mathrm{slot}} := \|\Decode_\Delta(p)\|_\infty$. For reader convenience, Table~\ref{tab:notation} summarizes all symbols used throughout the paper.
+
+\begin{table}[t]
+\centering
+\caption{Summary of notation and symbols.}
+\label{tab:notation}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{ll}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} \\
+\midrule
+$N, R, R_q$ & Power-of-two ring dim.; $\Z[X]/\langle X^N+1\rangle$; $R/qR$ \\
+$q_0, Q, \Delta$ & Level-0 modulus; full RNS modulus; CKKS scale \\
+$s, h, p$ & Secret key; Hamming weight $\|s\|_0$; ternary density \\
+$\pk, \sk, \evk$ & Public key $(-as+e, a)$; secret key; Galois keys \\
+$\CtS_\Delta$ & Normalized Coefficient-to-Slot transform at scale $\Delta$ \\
+$\Oreact, \tau$ & 1-bit slot-domain reaction oracle; admissibility bound ($\tau=1$) \\
+$\sigma_{\mathrm{flood}}, \varepsilon$ & Decryption flooding noise std.\ dev.; oracle bit-flip prob. \\
+$\mathrm{maj}$ & Majority-vote repetitions per logical query \\
+$B, K$ & Radix packing width ($B=8$); \texttt{skip-k} LWE coords \\
+$W, \gamma, R, \kappa$ & Bin width $W=\gamma\sigma$; disk radius $R$; curvature $\sigma^2/(2R)$ \\
+$\mathcal{H}_h, c=M/h$ & Hard-thresholding to top-$h$ entries; BIHT oversampling \\
+$\alpha^*$ & Optimal symmetric $\CtS$ gain ($\alpha^* = 2.0$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Fully Homomorphic Encryption and RLWE}
+An FHE scheme consists of four algorithms $(\Setup, \Enc, \Dec, \Eval)$. Given security parameter $\lambda$, $\Setup(1^\lambda)$ returns $(\pk, \sk, \evk)$. For secret $s \in R_q$ and discrete Gaussian error $\chi$ ($\sigma_e \approx 3.19$), an RLWE sample is $(a, b = a \cdot s + e \bmod q) \in R_q^2$ with $a \leftarrow R_q$ uniform.
+
+\subsection{CKKS Ciphertext Format and Secret Distributions}
+Given primitive $2N$-th root of unity $\zeta_{2N} = e^{i\pi/N}$ and $\zeta_k = \zeta_{2N}^{5^k}$ for $k \in [N/2]$, the CKKS canonical embedding $\mathrm{DFT}_N : R \to \C^{N/2}$ maps $m(X) \mapsto (m(\zeta_0), \dots, m(\zeta_{N/2-1}))$ with inverse $\mathrm{iDFT}_N$. Encoding and decoding at scale $\Delta$ are:
+\begin{itemize}
+    \item $\Encode(\vec{m}, \Delta) := \lfloor \Delta \cdot \mathrm{iDFT}_N(\vec{m}) \rceil \in R$,
+    \item $\Decode(m, \Delta) := \mathrm{DFT}_N(\Delta^{-1} \cdot m) \in \C^{N/2}$.
+\end{itemize}
+A CKKS ciphertext $\ct = (c_0, c_1) \in R_q^2$ satisfies $c_0 + c_1 \cdot s \equiv m + e \pmod{q}$, and correctness requires
+\begin{equation}
+\label{eq:ckks_correct}
+\|\langle \ct, \sk \rangle \bmod q\|_\infty = \|m + e\|_\infty \le \Delta < q.
+\end{equation}
+Libraries such as Lattigo~\cite{bossuat2021efficient,bossuat2025security} configure $\log q \approx \log \Delta + 10$ to maintain decryption margin. We evaluate standard Lattigo secret distributions:
+\begin{enumerate}
+    \item \textbf{Bernoulli ternary (\texttt{p:<float>}):} $s_j \in \{-1, 0, +1\}$ i.i.d.\ with $\Pr[s_j = \pm 1] = p/2$, $\Pr[s_j = 0] = 1 - p$, $\mathrm{Var}(s_j) = p$ (default $p = 2/3$).
+    \item \textbf{Fixed-weight sparse ternary (\texttt{h:<int>}):} $\|s\|_0 = h \ll N$, $s_j \in \{-1, +1\}$ on support $S$ of size $h$.
+    \item \textbf{Discrete Gaussian (\texttt{g:3.2}):} $s_j \leftarrow \mathcal{D}_{\Z, 3.2}$ truncated to $[-S, S]$ ($S = \lceil 6\sigma \rceil = 20$).
+\end{enumerate}
+
+\subsection{Negacyclic DFT, Slot Mapping, and Normalized $\CtS$}
+In our pure-\texttt{float64} \texttt{negacyclicDFT(s)}, the half-spectrum is
+\begin{equation}
+z_f = \sum_{j=0}^{N-1} s_j e^{-i\pi j/N} e^{-i 2\pi f j / N}, \qquad f \in [N/2].
+\end{equation}
+Lattigo's slot $k \in [N/2]$ (ordered by $5^k \bmod 2N$) maps to frequency $f(k)$ and conjugation flag $\mathrm{conj}(k)$:
+\[
+\begin{cases}
+f(k) = ((5^k \bmod 2N) - 1)/2,\; \mathrm{conj}(k) = \mathrm{true}, & \text{if } 5^k \bmod 2N < N, \\
+f(k) = (2N - (5^k \bmod 2N) - 1)/2,\; \mathrm{conj}(k) = \mathrm{false}, & \text{otherwise.}
+\end{cases}
+\]
+By the Central Limit Theorem, $\mathrm{Re}(z_k), \mathrm{Im}(z_k) \sim \mathcal{N}(0, \sigma^2)$ with per-axis variance $\sigma^2 = Np/2$ (dense $p$) or $\sigma^2 = h/2$ (sparse $h$).
+
+When a deployment supports bootstrapping or slot/coefficient conversion, it releases Galois keys $\{\rotk_g\}_{g \in \Gamma}$ sufficient to evaluate the normalized Coefficient-to-Slot transform $\CtS_\Delta(\ct) \to (\ct_R, \ct_I)$ (via Lattigo's \texttt{RepackImagAsReal}), placing $(p_0,\dots,p_{N/2-1})/\Delta$ and $(p_{N/2},\dots,p_{N-1})/\Delta$ into real slots with bounded additive noise $\|e_{\CtS}\|_\infty^{\mathrm{slot}}$. When $\CtS$ keys are \emph{absent} (shallow leveled CKKS), only raw Fourier slots $z_k$ are accessible.
+
+\subsection{Two Metric Domains}
+Every reaction attack bridges two representations: the \emph{coefficient domain} (where $s_j \in \{-S,\dots,S\}$ lives and modulus wraparound mod $q_0$ must be avoided) and the \emph{slot domain} (where $\Oreact$ checks $\|v\|_\infty^{\mathrm{slot}} \le \tau$). While $\CtS$ bridges these domains homomorphically, our \texttt{noc2s} and BIHT attacks bridge them directly in the Fourier domain via \texttt{negacyclicDFT} and \texttt{negacyclicIDFT}.
+
+Having established the algebraic preliminaries and the two metric domains, we now turn to the core of our paper: how a malicious evaluator turns a single-bit client validity response into full secret-key recovery across $\CtS$-enabled, Galois-free, zero-$\pk$, threshold, and noise-flooded CKKS deployments.
+
+\section{Unified CKKS Reaction Attacks}
+
+\subsection{Threat Model and Reaction Oracle}
+An honest client $\mathcal{C}$ publishes $\pk = (b, a) = (-a \cdot s + e_{\pk}, a)$ and/or evaluation keys $\evk$. Upon decrypting a server-supplied $\ct$, $\mathcal{C}$ adds optional decryption flooding noise $\eta_{r,k}, \eta_{i,k} \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, \sigma_{\mathrm{flood}}^2)$ to each decoded slot $v_k$ and checks admissibility against threshold $\tau = 1$ (with optional oracle bit-flip probability $\varepsilon$):
+\begin{equation}
+\Oreact(\ct) = \mathbf{1}\!\left[\,\forall k \in [N/2]:\; (\mathrm{Re}(v_k) + \eta_{r,k})^2 + (\mathrm{Im}(v_k) + \eta_{i,k})^2 \le 1\,\right] \oplus \mathrm{Bern}(\varepsilon).
+\end{equation}
+Each query can be re-randomized with a fresh $\Enc_{\pk}(0)$ so that every submitted ciphertext is computationally indistinguishable from a fresh RLWE encryption under RLWE hardness, bypassing transcript-correlation filters.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, inner sep=3pt, fill=gray!8},
+    arr/.style={-{Stealth[length=1.8mm]}, semithick}
+]
+\node[box, text width=5.8cm] (probe) at (0,0) {Probe $\ct_1=(-b,-a+\Delta)$ or $(0,\Delta)$};
+\node[box, text width=3.4cm] (c2s) at (-1.95,-1.05) {$\CtS$ Keys Present\\$(\ct_{2R}, \ct_{2I})$};
+\node[box, text width=3.4cm] (noc2s) at (1.95,-1.05) {0 Galois Keys\\Fourier Slots $z_k$};
+\node[box, text width=3.4cm] (c2s_m) at (-1.95,-2.15) {Radix $B=8$ + $\{0,1\}$ LWE\\Hwang GBSA / Flood $\alpha^*=2$};
+\node[box, text width=3.4cm] (noc2s_m) at (1.95,-2.15) {Wiener IDFT ($N$-indep.)\\Passive / Active BIHT};
+
+\draw[arr] (probe) -- (c2s);
+\draw[arr] (probe) -- (noc2s);
+\draw[arr] (c2s) -- (c2s_m);
+\draw[arr] (noc2s) -- (noc2s_m);
+\end{tikzpicture}
+\caption{Taxonomy of our CKKS reaction attacks conditioned on Galois-key availability, secret sparsity, and oracle noise.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Probe Construction and Curvature-Compensated Disk Oracle}
+\begin{itemize}
+    \item \textbf{With $\pk$:} \texttt{buildShiftedCt} forms $\ct_1 = (-b, -a + \Delta)$, which decrypts to $\Delta s - e_{\pk} \pmod{q}$.
+    \item \textbf{Without $\pk$ (\texttt{evk}, \texttt{threshold}):} The noiseless probe $\ct_{\mathrm{probe}} = (0, \Delta)$ decrypts identically to $\Delta s \pmod{q}$.
+\end{itemize}
+
+To test a 1-D real threshold $\mathrm{Re}(z_{k^*}) \le \tau$ in a single Fourier slot $k^*$ with radius $R$, \texttt{complexDiskOracle} sets multiplier $\alpha = 1/R$ and offset $t = \frac{\tau + \kappa}{R} - 1$, where $\kappa = \frac{\sigma^2}{2R}$ compensates for the quadratic disk curvature $\frac{\mathrm{Im}(z_{k^*})^2}{2R}$:
+\begin{align}
+\left(\frac{\mathrm{Re}(z_{k^*}) - \tau - \kappa}{R} + 1\right)^2 + \frac{\mathrm{Im}(z_{k^*})^2}{R^2} \le 1 \nonumber \\
+\iff \mathrm{Re}(z_{k^*}) \le \tau + \kappa - \frac{|z_{k^*}|^2}{2R} + O(R^{-2}).
+\end{align}
+Since $\mathbb{E}[\mathrm{Im}(z_{k^*})^2] = \sigma^2$, subtracting $\kappa = \sigma^2/(2R)$ centers the curvature bias at zero, yielding an accurate 1-bit half-space oracle (and symmetrically for $\mathrm{Im}(z_{k^*})$ via $t = i(\frac{\tau+\kappa}{R}-1)$).
+
+\subsection{Detailed Noise-Budget Model and Baseline $\CtS$ ($B=1$)}
+In the baseline $B=1$ $\CtS$ attack~\cite{bian2026reaction} (Algorithm~\ref{alg:baseline}), each slot of $(\ct_{2R}, \ct_{2I})$ holds one coefficient $s_j \in \{-1,0,1\}$. To understand why the attack succeeds reliably even under approximate CKKS arithmetic, we track every additive noise term from key generation to oracle decoding. Let $B_{\mathrm{shift}}^{\mathrm{coeff}}$ bound $\|e_{\pk}\|_\infty$ in $\ct^{(1)} = (-b, -a + \Delta)$, and let $B_{\CtS}^{\mathrm{slot}}$ bound $\|e_{\CtS}\|_\infty^{\mathrm{slot}}$. Define
+\[
+\nu_\alpha := \frac{B_{\mathrm{shift}}^{\mathrm{coeff}}}{\Delta} + B_{\CtS}^{\mathrm{slot}}
+\]
+as the inherited slot-domain noise per unit mask amplitude. After multiplying $\ct_{2,\beta}$ by the one-hot plaintext mask $\pi^{(k,\alpha)} = \Encode(\alpha e_k, \Delta)$ and adding a fresh zero encryption $\ct^{(0)} \leftarrow \Enc_{\pk}(0)$, the Phase~1 (support) query decodes to $\alpha s_{k,\beta} e_k + \delta_e$. In Phase~2 (sign), subtracting $\ct_{\mathrm{off}}^{(k,\alpha)} \leftarrow \Enc_{\pk}(\pi^{(k,\alpha)})$ yields $\alpha(s_{k,\beta}-1) e_k + \delta_{e'}$. Their slot-domain noise bounds are:
+\begin{align}
+\|\delta_e\|_\infty^{\mathrm{slot}} &\le \eta_{\mathrm{sup}} := \alpha \nu_\alpha + B_{\mathrm{pmult}}^{\mathrm{slot}} + B_{\mathrm{fresh}}^{\mathrm{slot}}, \\
+\|\delta_{e'}\|_\infty^{\mathrm{slot}} &\le \eta_{\mathrm{sign}} := \eta_{\mathrm{sup}} + B_{\mathrm{off}}^{\mathrm{slot}},
+\end{align}
+where $B_{\mathrm{pmult}}^{\mathrm{slot}}$, $B_{\mathrm{fresh}}^{\mathrm{slot}}$, and $B_{\mathrm{off}}^{\mathrm{slot}}$ denote the slot-domain noise bounds of plaintext masking, fresh zero encryption, and Phase-2 offset encryption, respectively.
+
+Notice the role of $\alpha$: when $s_{k,\beta} = 0$, the Phase~1 slot contains only noise ($\le \eta_{\mathrm{sup}}$); when $|s_{k,\beta}| = 1$, it contains signal $\pm \alpha$ plus noise ($\ge \alpha - \eta_{\mathrm{sup}}$). Since $\alpha$ scales both the signal and $\alpha \nu_\alpha$, increasing $\alpha$ does not improve the signal-to-noise ratio $\alpha / (\alpha \nu_\alpha) = 1/\nu_\alpha$; rather, $\alpha$ positions the zero and nonzero states on opposite sides of the fixed client threshold $\tau = 1$. Whenever $\nu_\alpha \ll 1$, any $\alpha \in (\tau, \tau/\nu_\alpha)$ works; we fix $\alpha = 4$ for baseline $B=1$ ($B_{\CtS}^{\mathrm{slot}} \le 2^{-12.7}$ at $(12,35,30)$), taking $N + |S| \approx 1.667N$ queries for $p=2/3$.
+
+\subsection{Entropy-Guided Radix Packing ($B=8$)}
+While $B=1$ is within $1.052\times$ of Shannon entropy $H_{2/3}(s)$ for $p=2/3$, it wastes nearly $0.4$ bits per coefficient when $p$ is skewed (e.g., $1.388\times$ at $p=0.9$) and cannot pack multiple coefficients into a single oracle bit. To close the gap to $H_p(s)$, our \texttt{c2s\_attack.go} packs $B=8$ shifted ternary coefficients $\tilde{s}_{i_r} = s_{i_r} + 1 \in \{0,1,2\}$ into a single slot via $2$ $\CtS$ rotations (Algorithm~\ref{alg:radix}):
+\begin{equation}
+V = \sum_{r=0}^{B-1} 3^r \tilde{s}_{i_r} \in \{0, \dots, 3^B - 1\}.
+\end{equation}
+\textbf{Why two rotations suffice.} Using SIMD slot rotations by $1$ and $2$ (or power-of-two strides within the $N/2$ slots), a single linear combination of rotated $\ct_{2,\beta}$ ciphertexts with public radix weights $(1, 3, 9, \dots, 3^{B-1})$ aligns $B=8$ coefficients into every $B$-th slot simultaneously without consuming extra multiplicative depth beyond the plaintext-weight multiplication.
+
+\textbf{Probability-weighted bisection.} Given the Bernoulli ternary prior $\Pr[s_j = 0] = 1-p$ and $\Pr[s_j = \pm 1] = p/2$, each integer state $v \in [3^B]$ has exact prior probability $P(V=v) = \prod_{r=0}^{B-1} \Pr[\tilde{s}_{i_r} = d_r(v)]$, where $d_r(v) \in \{0,1,2\}$ is the $r$-th base-3 digit of $v$. At each bisection step over the active interval $[\mathrm{lo}, \mathrm{hi}] \subseteq [0, 3^B-1]$, we select the threshold $\mathrm{mid}$ that minimizes $|\sum_{v=\mathrm{lo}}^{\mathrm{mid}} P(V=v) - \frac{1}{2}\sum_{v=\mathrm{lo}}^{\mathrm{hi}} P(V=v)|$ and query $\Oreact$ on $(V - (\mathrm{mid} + 0.5)) / W_{\mathrm{pack}}$, where $W_{\mathrm{pack}}$ scales the unit step to match $\tau=1$. Because $3^8 = 6{,}561$, the maximum packed value is $6{,}560$, which easily fits inside the 30-bit CKKS scale $\Delta = 2^{30}$ and 35-bit $q_0 = 2^{35}$ without modular wraparound.
+
+\begin{algorithm}[t]
+\caption{Baseline $O(N)$ $\CtS$ Reaction Attack ($B=1$)}
+\label{alg:baseline}
+\scriptsize
+\KwIn{Oracle $\Oreact$, $(\pk, \{\rotk_g\})$, $(N, q_0, \Delta)$, $\alpha=4$}
+\KwOut{Ternary secret $s \in \{-1,0,1\}^N$}
+$\ct^{(1)} \leftarrow (-b, -a + \Delta)$; $(\ct_{2R}, \ct_{2I}) \leftarrow \CtS_\Delta(\ct^{(1)})$\;
+$S \leftarrow \emptyset$, $s \leftarrow 0$\;
+\ForEach{$\beta \in \{R, I\}$ and $k \in [N/2]$}{
+    $\ct \leftarrow \Enc_{\pk}(0) + \ct_{2,\beta} \cdot \Encode(\alpha e_k, \Delta)$\;
+    \lIf{$\Oreact(\ct) = \mathrm{invalid}$}{$S \leftarrow S \cup \{j(k,\beta)\}$}
+}
+\ForEach{$j \in S$}{
+    $\ct_{\mathrm{sign}} \leftarrow \Enc_{\pk}(0) + \ct_{2,\beta} \cdot \Encode(\alpha e_k, \Delta) - \Enc_{\pk}(\Encode(\alpha e_k, \Delta))$\;
+    \lIf{$\Oreact(\ct_{\mathrm{sign}}) = \mathrm{valid}$}{$s_j \leftarrow +1$ \textbf{else} $s_j \leftarrow -1$}
+}
+\end{algorithm}
+
+To close the gap to the Shannon entropy lower bound
+\begin{equation}
+H_p(s) = N\!\left(p\log_2(2/p) + (1-p)\log_2\frac{1}{1-p}\right),
+\end{equation}
+our \texttt{c2s\_attack.go} packs $B=8$ shifted ternary coefficients $\tilde{s}_{i_r} = s_{i_r} + 1 \in \{0,1,2\}$ into a single slot via $2$ $\CtS$ rotations (Algorithm~\ref{alg:radix}):
+\begin{equation}
+V = \sum_{r=0}^{B-1} 3^r \tilde{s}_{i_r} \in \{0, \dots, 3^B - 1\}.
+\end{equation}
+We then run \emph{probability-weighted binary search} (entropy-guided bisection) over the $3^B = 6{,}561$ states, choosing each threshold $\tau$ to split the remaining posterior probability mass $\sum_{v \le \tau} P(V=v)$ closest to $1/2$.
+
+\begin{algorithm}[t]
+\caption{Entropy-Guided Radix-Packed $\CtS$ ($B=8$)}
+\label{alg:radix}
+\scriptsize
+\KwIn{Probe $\ct_1$, $\CtS_\Delta$, packing width $B=8$, ternary prior $p$}
+\KwOut{Dense ternary secret $s \in \{-1,0,1\}^N$}
+$(\ct_{2R}, \ct_{2I}) \leftarrow \CtS_\Delta(\ct_1)$\;
+Pack $B$ shifted slots $\tilde{s}_{i_r} = s_{i_r}+1$ into $V = \sum_{r=0}^{B-1} 3^r \tilde{s}_{i_r}$ using 2 rotations\;
+Precompute exact prior distribution $P(V=v)$ for $v \in [3^B]$\;
+\ForEach{block of $B$ coefficients}{
+    Run probability-weighted bisection over $v \in [0, 3^B-1]$ using $\Oreact$\;
+    Decode radix-3 digits of $V$ to recover $(s_{i_0},\dots,s_{i_{B-1}})$\;
+}
+\end{algorithm}
+
+\begin{theorem}[Entropy-Optimal Radix $\CtS$ Correctness]
+Suppose the per-slot noise bound $\eta_{\mathrm{pack}}$ satisfies $3^B$-level separation $\frac{1}{2} - \eta_{\mathrm{pack}} > 0$ after scaling by $\alpha_{\mathrm{pack}}$, and no modular wrap occurs mod $q_0$: $3^B \alpha_{\mathrm{pack}} \kappa_{\max} + B_{\mathrm{coeff}} < q_0/2$. Then Algorithm~\ref{alg:radix} recovers $s \in \{-1,0,1\}^N$ in $H_p(s) + O(N/B)$ expected queries.
+\end{theorem}
+\begin{proof}
+Because each shifted coordinate $\tilde{s}_{i_r} = s_{i_r} + 1 \in \{0,1,2\}$ is an integer, its base-3 expansion $V = \sum_{r=0}^{B-1} 3^r \tilde{s}_{i_r}$ defines a one-to-one mapping onto $\{0, 1, \dots, 3^B - 1\}$. At any bisection threshold $\mathrm{mid} + 0.5$, every integer state $V \le \mathrm{mid}$ lies at distance at least $0.5$ below the threshold, and every $V \ge \mathrm{mid}+1$ lies at distance at least $0.5$ above it. Scaling by $\alpha_{\mathrm{pack}}$ such that $\frac{1}{2} - \eta_{\mathrm{pack}} > 0$ therefore guarantees that every threshold query separates $[\mathrm{lo}, \mathrm{mid}]$ from $[\mathrm{mid}+1, \mathrm{hi}]$ without error. Moreover, since the largest packed integer is $3^B - 1 < 3^B$, its encoded coefficient-domain magnitude is at most $3^B \alpha_{\mathrm{pack}} \kappa_{\max}$; adding $B_{\mathrm{coeff}}$ stays below $q_0/2$, preventing modular wraparound modulo $q_0$.
+
+For the query complexity, each $B$-block $(s_{i_0},\dots,s_{i_{B-1}})$ consists of $B$ independent coordinates of individual Shannon entropy $H_1(p)$, so the block entropy is $H(V) = B \cdot H_1(p)$ by additivity of entropy for independent random variables. Probability-weighted bisection constructs a binary prefix-free decision tree whose leaves correspond to the $3^B$ states with depths $\ell(v) \le \lceil \log_2(1/P(V=v)) \rceil < \log_2(1/P(V=v)) + 1$ (by the classic Shannon--Fano--Elias / weight-balancing property of binary trees). Taking expectation over $P(V=v)$ yields $\mathbb{E}[Q_{\mathrm{block}}] = \sum_v P(V=v)\ell(v) \le H(V) + 1$. Summing over $N/B$ independent blocks gives $\mathbb{E}[Q_{\mathrm{total}}] \le \frac{N}{B}(B \cdot H_1(p) + 1) = H_p(s) + N/B$.
+\end{proof}
+
+\begin{remark}[Bounded-Secret Bisection for Gaussian Secrets]
+For discrete Gaussian secrets $s_j \in \{-S, \dots, S\}$ (e.g., $\sigma = 3.2$, $S = 20$), testing whether $|s_j - c| \le w\tau$ uses a one-hot mask of amplitude $\alpha = 1/w$ and encrypted offset $c$, decoding to $(s_j - c)/w + \delta_e$. Binary search over $\{-S, \dots, S\}$ recovers each coefficient in $\lceil \log_2(2S+1) \rceil$ queries, or $O(N\log S)$ queries in total ($\approx 5.4N$ for $S=20$).
+\end{remark}
+
+\begin{remark}[Composition with Honest Circuit Outputs]
+Phase-1 and Phase-2 query ciphertexts may be added to an honestly evaluated ciphertext encrypting $m$. The isolated slot then reads $m_k + \alpha s_{k,\beta}$, remaining admissible when $s_{k,\beta}=0$ (for $\|m\|_\infty^{\mathrm{slot}} + \eta_{\mathrm{sup}} \le \tau$) and overflowing otherwise.
+\end{remark}
+
+\begin{corollary}[Applicability to CKKS Variants]
+Let $\Pi'$ be a CKKS variant (e.g., bootstrappable, rescaling-free, or discrete-message) whose decryption satisfies $\langle \ct, \sk \rangle \bmod q = m + e + e_{\mathrm{aux}}$ with $\|e_{\mathrm{aux}}\|_\infty \le B_{\mathrm{aux}}$. Defining $\eta'_{\mathrm{sup}} := \alpha((B_{\mathrm{shift}}^{\mathrm{coeff}} + B_{\mathrm{aux}})/\Delta + B_{\CtS}^{\mathrm{slot}}) + B_{\mathrm{pmult}}^{\mathrm{slot}} + B_{\mathrm{fresh}}^{\mathrm{slot}}$ and $\eta'_{\mathrm{sign}} := \eta'_{\mathrm{sup}} + B_{\mathrm{off}}^{\mathrm{slot}}$, Algorithm~\ref{alg:baseline} recovers $s$ whenever $\eta'_{\mathrm{sign}} < \tau < \alpha - \eta'_{\mathrm{sup}}$ and $2\alpha - \eta'_{\mathrm{sign}} > \tau$.
+\end{corollary}
+
+\begin{theorem}[Baseline $\CtS$ Correctness]
+Under slot-margin conditions $\eta_{\mathrm{sup}} < \tau < \alpha - \eta_{\mathrm{sup}}$ and $\eta_{\mathrm{sign}} < \tau < 2\alpha - \eta_{\mathrm{sign}}$, and no-wrap condition $2\alpha \kappa_{\max} + B_{\mathrm{coeff}} < q_0/2$ (where $\kappa_{\max} \le \Delta/\sqrt{N/2}$), Algorithm~\ref{alg:baseline} recovers $s \in \{-1,0,1\}^N$ in at most $2N$ queries except with negligible probability.
+\end{theorem}
+\begin{proof}
+Starting from the RLWE public key $\pk = (b, a) = (-a \cdot s + e_{\pk}, a)$, the shifted ciphertext $\ct^{(1)} = (-b, -a + \Delta)$ satisfies
+\[
+\langle \ct^{(1)}, (1, s) \rangle = -b + (-a + \Delta)s = a s - e_{\pk} - a s + \Delta s = \Delta s - e_{\pk} \pmod{q}.
+\]
+Applying the public normalized transform $\CtS_\Delta(\ct^{(1)}) \to (\ct_{2R}, \ct_{2I})$ homomorphically relocates the $N$ coefficients of $s$ into the $N/2$ real slots of $\ct_{2R}$ and $\ct_{2I}$, yielding $\Decode_\Delta(\ct_{2R})_k = s_k + e_{R,k}$ and $\Decode_\Delta(\ct_{2I})_k = s_{k+N/2} + e_{I,k}$, where $|e_{\beta,k}| \le \nu_\alpha$.
+
+In the level-0 ring $R_{q_0}$, centered modular reduction onto $\Z_{q_0} = [-q_0/2, q_0/2)$ preserves the decoded message without wraparound if and only if every coefficient stays strictly inside $[-q_0/2, q_0/2)$. Encoding a single-slot value of magnitude $2\alpha$ (which arises in the worst-case Phase~2 state $s_{k,\beta} = -1$, where $\alpha(s_{k,\beta}-1) = -2\alpha$) produces a coefficient-domain magnitude of at most $2\alpha \kappa_{\max}$, where $\kappa_{\max} \le \Delta/\sqrt{N/2}$ follows from the $\ell_2$-norm preservation of the unitary inverse DFT ($\|\mathrm{iDFT}_N(\vec{e}_k)\|_\infty \le \|\mathrm{iDFT}_N(\vec{e}_k)\|_2 = 1/\sqrt{N/2}$). Adding all non-signal noise terms bounded by $B_{\mathrm{coeff}}$ gives $2\alpha \kappa_{\max} + B_{\mathrm{coeff}} < q_0/2$, ensuring no coordinate wraps modulo $q_0$.
+
+During Phase~1, multiplying $\ct_{2,\beta}$ by $\pi^{(k,\alpha)} = \Encode(\alpha e_k, \Delta)$ and adding $\Enc_{\pk}(0)$ yields slot vector $\alpha s_{k,\beta} e_k + \delta_e$ with $\|\delta_e\|_\infty^{\mathrm{slot}} \le \eta_{\mathrm{sup}}$. When $s_{k,\beta} = 0$, every slot has magnitude at most $\eta_{\mathrm{sup}} < \tau$, so $\Oreact$ returns \texttt{valid}; when $|s_{k,\beta}| = 1$, slot $k$ has magnitude at least $\alpha - \eta_{\mathrm{sup}} > \tau$ by the reverse triangle inequality, so $\Oreact$ returns \texttt{invalid}. Iterating over all $(k,\beta)$ recovers $S$ in $N$ queries. During Phase~2, for each $j \in S$, subtracting $\Enc_{\pk}(\pi^{(k,\alpha)})$ shifts slot $k$ to $\alpha(s_{k,\beta}-1) + \delta_{e',k}$ with $\|\delta_{e'}\|_\infty^{\mathrm{slot}} \le \eta_{\mathrm{sign}}$. When $s_{k,\beta} = +1$, the slot magnitude is at most $\eta_{\mathrm{sign}} < \tau$ (\texttt{valid}); when $s_{k,\beta} = -1$, it is at least $2\alpha - \eta_{\mathrm{sign}} > \tau$ (\texttt{invalid}). Conditioned on the fixed key and $\CtS$ noise meeting their tail bounds, each of the $N + |S| \le 2N$ fresh-encryption draws stays within $\eta_{\mathrm{sup}}, \eta_{\mathrm{sign}}$ except with negligible probability; a union bound over all $\le 2N$ queries yields overwhelming success probability.
+\end{proof}
+\begin{theorem}[Oracle-Only Lower Bound~\cite{bian2026reaction}]
+In the oracle-only model where $\pk$ is treated as independent of $s$, any algorithm recovering $s$ from $\Oreact$ requires at least $\lceil N \log_2 3 \rceil$ worst-case queries and at least $H_p(s)$ average-case queries.
+\end{theorem}
+\begin{proof}
+A transcript of $T$ adaptive binary oracle answers takes at most $2^T$ distinct values. A zero-error algorithm must induce distinct transcripts on all $3^N$ uniform ternary secrets, giving $2^T \ge 3^N \implies T \ge N \log_2 3$. For Bernoulli-sparse ternary secrets with $\Pr[s_j \neq 0] = p$, each coordinate has entropy $H_1(p) = p\log_2(2/p) + (1-p)\log_2(1/(1-p))$; by Shannon's source-coding theorem, $\mathbb{E}[T] \ge N \cdot H_1(p) = H_p(s)$.
+\end{proof}
+
+\subsection{Hybrid \texttt{skip-k}, Binary-Shifted $\{0,1\}$ LWE, and Group Testing}
+To push below $H_p(s)$, \texttt{skip-k} omits $K$ coefficients (index set $S$) and substitutes the $N-K$ recovered coordinates into $\pk$:
+\[
+A_S s_S + \tilde{b} \equiv e_{\pk} \pmod{Q}, \qquad \tilde{b} = b + A_{\bar{S}} s_{\bar{S}}.
+\]
+\textbf{Binary-Shifted $\{0,1\}$ Sign-LWE (\texttt{solve\_lwe.py}).} When every nonzero coordinate in $S$ satisfies $s_j \in \{-1, +1\}$ (or after support isolation in \texttt{grouptest}), substituting $s_S = 2u_S - \mathbf{1}_S$ with $u_S \in \{0,1\}^K$ transforms the LWE system into:
+\begin{equation}
+2 A_S u_S + (\tilde{b} - A_S \mathbf{1}_S) \equiv e_{\pk} \pmod{Q}.
+\end{equation}
+In the Kannan/uSVP embedding lattice of dimension $d = K + m + 1$,
+\[
+B = \begin{pmatrix} Q I_m & 2 A_S & \tilde{b} - A_S \mathbf{1}_S \\ 0 & w_u I_K & 0 \\ 0 & 0 & w_u \end{pmatrix},
+\]
+the determinant $Q^m w_u^{K+1}$ is unchanged while $\|u_S\|_2^2 \approx K/2$ is $2\times$ smaller than $\|s_S\|_2^2 = K$, and $d$ depends \emph{only on $K$} (not $N$).
+
+\begin{algorithm}[t]
+\caption{Subroutine \texttt{BisecGroupTest} (Hwang GBSA)}
+\label{alg:bisec_gt}
+\scriptsize
+\KwIn{Target $T \subseteq [N/2]$, ciphertext $\ct_{2,\beta}$, scale $\Delta$, $\alpha$}
+\KwOut{Local support indices $S_{\mathrm{local}}$}
+$S_{\mathrm{local}} \leftarrow \emptyset$; $\pi^{(T,\alpha)} \leftarrow \Encode(\alpha \sum_{k \in T} e_k, \Delta)$\;
+$\ct \leftarrow \Enc_{\pk}(0) + \ct_{2,\beta} \cdot \pi^{(T,\alpha)}$\;
+\If{$\Oreact(\ct) = \mathrm{invalid}$}{
+    \lIf{$|T| = 1$}{add corresponding index $j$ to $S_{\mathrm{local}}$}
+    \Else{
+        Partition $T = T_1 \sqcup T_2$ with $|T_1| = \lfloor |T|/2 \rfloor$\;
+        $S_{\mathrm{local}} \leftarrow S_{\mathrm{local}} \cup \texttt{BisecGroupTest}(T_1, \ct_{2,\beta}) \cup \texttt{BisecGroupTest}(T_2, \ct_{2,\beta})$\;
+    }
+}
+\end{algorithm}
+
+\begin{theorem}[Sparse Group Testing \& $\{0,1\}$ Norm-Halving]
+Let $s \in \{-1,0,1\}^N$ have Hamming weight $h < N$, and assume the Phase-1 slot margin $\eta_{\mathrm{sup}} < \tau < \alpha - \eta_{\mathrm{sup}}$ together with multi-slot modulus bound $\alpha \kappa_{\max} h + B_{\mathrm{coeff}} < q_0/2$. Then Hwang GBSA isolates $S$ in $O(h\log_2(N/h))$ queries, and the binary-shifted lattice $2A_S u_S + (\tilde{b} - A_S \mathbf{1}_S) \equiv e_{\pk} \pmod{Q}$ preserves the Kannan lattice determinant $Q^m w_u^{h+1}$ while halving $\mathbb{E}[\|u_S\|_2^2] = h/2$ relative to $\|s_S\|_2^2 = h$.
+\end{theorem}
+\begin{proof}
+Fix $\beta \in \{R,I\}$ and a slot subset $T \subseteq [N/2]$. Multiplying $\ct_{2,\beta}$ by $\pi^{(T,\alpha)} = \Encode(\alpha \sum_{k \in T} e_k, \Delta)$ and adding $\Enc_{\pk}(0)$ produces the decoded slot vector $\alpha \sum_{k \in T} s_{j_k} e_k + \delta_e$ with $\|\delta_e\|_\infty^{\mathrm{slot}} \le \eta_{\mathrm{sup}}$. Notice that distinct coefficients occupy orthogonal slot positions $e_k$, so opposite signs $+1$ and $-1$ never cancel each other. If $T \cap S = \emptyset$, then $s_{j_k} = 0$ for all $k \in T$ and every slot has magnitude at most $\eta_{\mathrm{sup}} < \tau$ (\texttt{valid}); if $T \cap S \neq \emptyset$, at least one $k \in T$ has $|s_{j_k}| = 1$, giving slot magnitude at least $\alpha - \eta_{\mathrm{sup}} > \tau$ (\texttt{invalid}). Furthermore, by the triangle inequality over the $|T \cap S| \le h$ nonzero slots, the encoded coefficient-domain norm is at most $\alpha \kappa_{\max} h$, so $\alpha \kappa_{\max} h + B_{\mathrm{coeff}} < q_0/2$ prevents modular wraparound.
+
+Let $h_R = |S \cap [0, N/2)|$ and $h_I = |S \cap [N/2, N)|$ denote the support sizes in each half ($h_R + h_I = h$, $M = N/2$). Hwang's generalized binary-splitting algorithm~\cite{du2000combinatorial} isolates each half in at most $h_\beta \log_2(M/h_\beta) + O(h_\beta)$ adaptive queries. Because the function $g(t) = t\log_2(M/t)$ is concave on $(0, M]$ (its second derivative is $g''(t) = -1/(t\ln 2) < 0$), Jensen's inequality gives
+\[
+\sum_{\beta \in \{R,I\}} h_\beta \log_2\!\left(\frac{M}{h_\beta}\right) = 2 \cdot \frac{1}{2}\sum_{\beta \in \{R,I\}} g(h_\beta) \le 2\, g\!\left(\frac{h_R + h_I}{2}\right) = h \log_2\!\left(\frac{N}{h}\right).
+\]
+Once $S$ is known, restricting $a \cdot s + b \equiv e_{\pk} \pmod{Q}$ to $S$ yields $A_S s_S + \tilde{b} \equiv e_{\pk} \pmod{Q}$. Substituting $s_S = 2u_S - \mathbf{1}_S$ for $u_S \in \{0,1\}^h$ gives $2A_S u_S + (\tilde{b} - A_S\mathbf{1}_S) \equiv e_{\pk} \pmod{Q}$. The Kannan embedding basis $B$ (a standard lattice construction that embeds an inhomogeneous short-error system $Ax \equiv b \pmod Q$ into a homogeneous shortest-vector problem by appending an extra coordinate with weight $w_u$) is block upper-triangular with diagonal blocks $Q I_m$, $w_u I_h$, and $w_u$. Its determinant is therefore the product of its diagonal entries, $\det(B) = Q^m w_u^{h+1}$, which is identical to the unshifted $\{-1,+1\}$ lattice. Meanwhile, since $\Pr[s_j = +1] = \Pr[s_j = -1] = 1/2$ on $S$, we have $\Pr[u_j = 1] = \Pr[u_j = 0] = 1/2$, so $\mathbb{E}[\|u_S\|_2^2] = h/2 = \frac{1}{2}\|s_S\|_2^2$.
+\end{proof}
+
+\begin{algorithm}[t]
+\caption{Sparse $\CtS$ Group Testing + $\{0,1\}$ Sign-LWE}
+\label{alg:grouptest}
+\scriptsize
+\KwIn{Probe $\ct_1$, $\CtS_\Delta$, $\pk$, target weight $h$ (or adaptive)}
+\KwOut{Sparse ternary secret $s \in \{-1,0,1\}^N$}
+$(\ct_{2R}, \ct_{2I}) \leftarrow \CtS_\Delta(\ct_1)$\;
+Run Hwang GBSA with subset masks $\pi^{(T,\alpha)}$ on $\ct_{2R}, \ct_{2I}$ to recover $S = \{j : s_j \neq 0\}$ in $O(h\log(N/h))$ queries\;
+Form $2A_S u_S + (b - A_S\mathbf{1}_S) \equiv e_{\pk} \pmod{Q}$ and run \texttt{fpylll} LLL ($\delta=0.95$) to recover $u_S \in \{0,1\}^h$\;
+Set $s_S \leftarrow 2u_S - \mathbf{1}_S$, $s_{\bar{S}} \leftarrow 0$\;
+\end{algorithm}
+
+\textbf{Connecting $\CtS$ and Galois-Free Attacks.} While Sections~3.3--3.4 achieve near-optimal query complexity when $\CtS_\Delta$ rotation keys are available, many practical leveled CKKS deployments (e.g., shallow neural-network inference) never generate or release $\CtS$ Galois keys. We next show how an attacker can bypass $\CtS_\Delta$ entirely by working directly in the raw Fourier slot domain.
+
+\subsection{Zero-Galois-Key \texttt{noc2s} and $N$-Independence Theorem}
+When $0$ Galois keys are published, \texttt{noc2s} (Algorithm~\ref{alg:noc2s}) bisects $\mathrm{Re}(z_k)$ and $\mathrm{Im}(z_k)$ for all $k \in [N/2]$ into uniform bins of width $W = \gamma \sigma$ ($\gamma = 0.45$, quantization variance $W^2/12$), applies the Wiener MMSE shrinkage filter
+\begin{equation}
+\hat{z}_k^{\mathrm{MMSE}} = \frac{\sigma^2}{\sigma^2 + W^2/12}\,\hat{z}_k,
+\end{equation}
+and inverts via \texttt{negacyclicIDFT} to round $\hat{s}_j$ to $\{-1, 0, 1\}$.
+
+\begin{algorithm}[t]
+\caption{Zero-Galois-Key \texttt{noc2s} Direct Fourier Attack}
+\label{alg:noc2s}
+\scriptsize
+\KwIn{Probe $\ct_1$, bin width factor $\gamma=0.45$, $\sigma = \sqrt{Np/2}$}
+\KwOut{Dense ternary secret $s \in \{-1,0,1\}^N$}
+Set $W \leftarrow \gamma \sigma$, $K \leftarrow \lceil 6.5\sigma / W \rceil$, $R$ from curvature bound\;
+\For{$k = 0$ \textbf{to} $N/2 - 1$}{
+    Bisect $\mathrm{Re}(z_k)$ and $\mathrm{Im}(z_k)$ over $2K+1$ bins using \texttt{complexDiskOracle}\;
+    Apply Wiener shrinkage $\hat{z}_k \leftarrow \frac{\sigma^2}{\sigma^2 + W^2/12}(\hat{z}_{k,r} + i\hat{z}_{k,i})$\;
+}
+Compute $\hat{s} \leftarrow \mathrm{negacyclicIDFT}(\hat{z})$ and round $\hat{s}_j$ to $\{-1,0,1\}$ (optionally refine via Douglas--Rachford + \texttt{skip-k} LLL)\;
+\end{algorithm}
+
+\begin{theorem}[$N$-Independence of \texttt{noc2s}]
+\label{thm:n_indep}
+For fixed $\gamma > 0$ and dense Bernoulli ternary secret ($p$), the per-coefficient estimation error variance $\mathrm{Var}(\eta_j)$ after Wiener-filtered IDFT is independent of $N$:
+\[
+\mathrm{Var}(\eta_j) = p \cdot \frac{\gamma^2 / 12}{1 + \gamma^2 / 12}.
+\]
+\end{theorem}
+\begin{proof}
+Let $s_0, \dots, s_{N-1}$ be independent and identically distributed with $\mathbb{E}[s_j] = 0$ and $\mathbb{E}[s_j^2] = p$. For any frequency index $f \in [N/2]$, write $\theta_{f,j} := \frac{\pi(2f+1)j}{N}$. Separating the negacyclic DFT $z_f = \sum_{j=0}^{N-1} s_j e^{-i\theta_{f,j}}$ into real and imaginary parts gives $\mathrm{Re}(z_f) = \sum_{j=0}^{N-1} s_j \cos\theta_{f,j}$ and $\mathrm{Im}(z_f) = -\sum_{j=0}^{N-1} s_j \sin\theta_{f,j}$. Because $2f+1$ is odd, $\zeta_{2N}^{2(2f+1)} \neq 1$, so the geometric sum $\sum_{j=0}^{N-1} e^{-i 2\theta_{f,j}} = 0$; taking real parts yields $\sum_{j=0}^{N-1} (\cos^2\theta_{f,j} - \sin^2\theta_{f,j}) = 0$, which together with $\cos^2\theta_{f,j} + \sin^2\theta_{f,j} = 1$ implies $\sum_{j=0}^{N-1} \cos^2\theta_{f,j} = \sum_{j=0}^{N-1} \sin^2\theta_{f,j} = N/2$. By independence of the $s_j$, the per-axis variance is therefore
+\[
+\sigma^2 = \mathrm{Var}(\mathrm{Re}(z_f)) = \mathrm{Var}(\mathrm{Im}(z_f)) = \frac{N p}{2}.
+\]
+
+Next, bisecting each axis into uniform bins of width $W = \gamma \sigma$ yields $\hat{z}_{f,r} = z_{f,r} + q_{f,r}$ with quantization error $q_{f,r}$ distributed approximately uniformly on $[-W/2, W/2]$ and uncorrelated with $z_{f,r}$ in the fine-quantization regime. Since a uniform random variable on $[-W/2, W/2]$ has variance $\int_{-W/2}^{W/2} \frac{x^2}{W}\,dx = W^2/12$, we obtain $\mathrm{Var}(q_{f,r}) = \frac{W^2}{12} = \frac{\gamma^2 N p}{24}$.
+
+To suppress this quantization noise, we multiply $\hat{z}_f$ by the scalar $c^*$ that minimizes the mean-squared error $\mathbb{E}[(c\hat{z}_{f,r} - z_{f,r})^2] = (c-1)^2\sigma^2 + c^2 \mathrm{Var}(q_{f,r})$. Differentiating with respect to $c$ and setting the derivative to zero gives the classical Wiener minimum mean-squared error (MMSE) gain $c^* = \frac{\sigma^2}{\sigma^2 + \mathrm{Var}(q_{f,r})}$, which leaves residual per-axis Fourier variance
+\[
+\sigma_{\mathrm{res}}^2 = \frac{\sigma^2 \cdot \mathrm{Var}(q_{f,r})}{\sigma^2 + \mathrm{Var}(q_{f,r})} = \frac{Np}{2} \cdot \frac{\gamma^2 / 12}{1 + \gamma^2 / 12}.
+\]
+
+Finally, because the time-domain secret $s \in \R^N$ is real-valued, the upper half of the $N$-point negacyclic spectrum is the conjugate mirror of the lower half ($\hat{z}_{N-1-f} = \overline{\hat{z}_f}$). Pairing each frequency $f$ with its conjugate mirror inside \texttt{negacyclicIDFT} reconstructs coefficient $j$ via
+\[
+\hat{s}_j = \frac{2}{N} \sum_{f=0}^{N/2-1} \Big(\hat{z}_{f,r}^{\mathrm{MMSE}} \cos\theta_{f,j} - \hat{z}_{f,i}^{\mathrm{MMSE}} \sin\theta_{f,j}\Big).
+\]
+For each $f$, the estimation error $\eta_{f,r}\cos\theta_{f,j} - \eta_{f,i}\sin\theta_{f,j}$ has variance $\sigma_{\mathrm{res}}^2 (\cos^2\theta_{f,j} + \sin^2\theta_{f,j}) = \sigma_{\mathrm{res}}^2$ (since $\eta_{f,r}, \eta_{f,i}$ are uncorrelated with equal variance $\sigma_{\mathrm{res}}^2$). Summing over all $N/2$ independent frequency bins and multiplying by $(2/N)^2 = 4/N^2$ yields
+\[
+\mathrm{Var}(\eta_j) = \frac{4}{N^2} \cdot \frac{N}{2} \cdot \sigma_{\mathrm{res}}^2 = \frac{2}{N} \cdot \frac{Np}{2} \cdot \frac{\gamma^2/12}{1 + \gamma^2/12} = p \cdot \frac{\gamma^2/12}{1 + \gamma^2/12},
+\]
+in which the ring dimension $N$ cancels identically.
+\end{proof}
+
+For coarser quantization (e.g., $W = 0.60\sigma$), \textbf{Douglas--Rachford box projection} alternates projections between the quantized Fourier box $\mathrm{Re}(Fs) \in [\mathrm{lo}_r, \mathrm{hi}_r], \mathrm{Im}(Fs) \in [\mathrm{lo}_i, \mathrm{hi}_i]$ and the time-domain convex box $s \in [-1, 1]^N$ to compress residual rounding errors into a small \texttt{skip-k=128} LLL-solvable set.
+
+\subsection{Sparse 1-Bit CS: Passive and Two-Stage Active BIHT}
+For $h$-sparse secrets with $0$ Galois keys, the attacker cannot isolate individual coefficients $s_j$. Instead, each query to `complexDiskOracle` at $\tau = 0$ on a random Fourier slot $k$ reveals the 1-bit signs of the real and imaginary parts of the negacyclic spectrum:
+\[
+y_{r,k} = \mathrm{sgn}(\mathrm{Re}(z_k)) \in \{-1, +1\}, \qquad y_{i,k} = \mathrm{sgn}(\mathrm{Im}(z_k)) \in \{-1, +1\}.
+\]
+Collecting $M = c \cdot h$ slots gives $2M$ binary linear measurements of the $h$-sparse vector $s \in \{-1,0,1\}^N$.
+
+\textbf{Binary Iterative Hard Thresholding (BIHT).} To reconstruct $s$ from $y \in \{-1,+1\}^{2M}$, BIHT~\cite{jacques2013robust} minimizes the one-sided $\ell_1$ hinge loss $\sum_{m} \max(0, -y_m \langle a_m, x \rangle)$ subject to $\|x\|_0 \le h$ via projected subgradient descent:
+\[
+x^{(t+1)} = \mathcal{H}_h\!\left(x^{(t)} + \mu \cdot \mathrm{iDFT}\big(y - \mathrm{sgn}(\mathrm{DFT}(x^{(t)}))\big)\right),
+\]
+where $\mathcal{H}_h$ retains the $h$ largest-magnitude coordinates and zeros the rest ($\mu = 0.05$, $200$ iterations). Implementing $\mathrm{DFT}$ and $\mathrm{iDFT}$ via a pure-\texttt{float64} \texttt{radix2FFT} mapped to Lattigo's $5^k \bmod 2N$ slot permutation avoids invoking Lattigo's polynomial encoder inside the inner loop, cutting solver wall time below $1.5\,\mathrm{s}$ at $N=4096$.
+
+\textbf{Geometric Intuition for Two-Stage Active BIHT.} In passive 1-bit compressed sensing, all $M = c \cdot h$ slots are chosen uniformly at random before any inference occurs. Once an initial subset of $M_1$ measurements narrows the feasible region to a small cone around the true sparse support, many remaining random slots have large $|\mathrm{Re}(F\hat{x})|$ or $|\mathrm{Im}(F\hat{x})|$, meaning their signs are already determined with high probability and carry $< 1$ bit of conditional mutual information.
+
+In \textbf{Two-Stage Active-Learning BIHT} (Algorithm~\ref{alg:active_biht}), Stage~1 queries $M_1 = \lfloor 0.55 M \rceil$ random slots and runs $100$ BIHT steps to form $\hat{x}^{(1)}$. Stage~2 evaluates $\hat{z} = \mathrm{negacyclicDFT}(\hat{x}^{(1)})$ on all $N/2 - M_1$ unmeasured slots and scores each candidate slot $k$ by its minimum distance to the 1-bit decision hyperplanes $\mathrm{Re}(z_k)=0$ or $\mathrm{Im}(z_k)=0$:
+\[
+u(k) = \min\!\big(|\mathrm{Re}(\hat{z}_{f(k)})|,\; |\mathrm{Im}(\hat{z}_{f(k)})|\big).
+\]
+Slots with minimal $u(k)$ correspond to hyperplanes passing closest to the current estimate $\hat{x}^{(1)}$, bisecting the remaining version-space uncertainty most effectively. Querying the $M_2 = M - M_1$ smallest-$u(k)$ slots and running $150$ BIHT refinement steps reduces the $100\%$-exact oversampling threshold at $h=128$ from $c=12$ ($3{,}072$ queries) to $c=8$ ($2{,}048$ queries $= 0.500N$).
+
+\begin{algorithm}[t]
+\caption{Two-Stage Active-Learning BIHT (0 Galois Keys)}
+\label{alg:active_biht}
+\scriptsize
+\KwIn{Probe $\ct_1$, sparsity $h$, oversampling $c$, budget $M = \lfloor ch \rceil$}
+\KwOut{Recovered $h$-sparse secret $\hat{s} \in \{-1, 0, 1\}^N$}
+Sample $M_1 = \lfloor 0.55 M \rceil$ random slots; query $(\mathrm{Re}, \mathrm{Im})$ at $\tau=0$\;
+Run $100$ BIHT steps to obtain $\hat{x}^{(1)}$; compute $\hat{z} = \mathrm{negacyclicDFT}(\hat{x}^{(1)})$\;
+Score remaining slots: $u(k) \leftarrow \min(|\mathrm{Re}(\hat{z}_{f(k)})|, |\mathrm{Im}(\hat{z}_{f(k)})|)$\;
+Query top $M_2 = M - M_1$ slots with smallest $u(k)$\;
+Run $150$ BIHT steps on all $M$ slots and round $\mathrm{sgn}(\hat{x})$\;
+\end{algorithm}
+
+\subsection{Flooding-Resilient, Zero-$\pk$, and Threshold CKKS}
+Under Gaussian flooding $\mathcal{N}(0, \sigma_{\mathrm{flood}}^2)$ across $N/2$ slots, the raw false-overflow probability per query is:
+\begin{equation}
+P_{\mathrm{false}}(\sigma_{\mathrm{flood}}) = 1 - \left(1 - e^{-1/(2\sigma_{\mathrm{flood}}^2)}\right)^{N/2}.
+\end{equation}
+\begin{theorem}[Flooding Concentration \& Optimal Margin]
+Let $\alpha^* = 2.0$ be the symmetric $\CtS$ gain around $\tau = 1$. With $\mathrm{maj}$-fold majority voting, the per-query error probability drops from $p_q \approx P_{\mathrm{false}}(\sigma_{\mathrm{flood}})$ to $\sum_{j=\lceil \mathrm{maj}/2 \rceil}^{\mathrm{maj}} \binom{\mathrm{maj}}{j} p_q^j (1-p_q)^{\mathrm{maj}-j}$. At $\sigma_{\mathrm{flood}} = 0.20$ and $N=4096$, $p_q \approx 0.0076$, so $\mathrm{maj}=7$ yields per-query error $\approx 1.17 \times 10^{-7}$.
+\end{theorem}
+\begin{proof}
+In $\CtS$ Query~1 (\texttt{offset}$=0$), the noiseless target slot holds $\alpha s_i$. When $s_i = 0$, the distance from $0$ to the unit-disk boundary $\tau = 1$ is $d_0 = 1 - 0 = 1$. When $s_i = \pm 1$, the distance from $\pm \alpha$ to $\tau = 1$ is $d_{\pm 1} = \alpha - 1$ (for $\alpha > 1$). Maximizing the worst-case safety margin $\min(d_0, d_{\pm 1}) = \min(1, \alpha - 1)$ requires balancing both sides at $1 = \alpha - 1$, yielding the unique symmetric optimum $\alpha^* = 2.0$ with margin $1.0$ on both sides. In Query~2 (\texttt{offset}$=\alpha^*=2$), $s_i=+1$ maps to $2(1)-2 = 0$ (margin $1.0$ inside the disk) and $s_i=-1$ maps to $2(-1)-2 = -4$ (margin $3.0$ outside).
+
+In any non-target slot $k$ (or target slot where $v_k = 0$), the decoded value under Gaussian flooding is $(\eta_{r,k}, \eta_{i,k}) \sim \mathcal{N}(0, \sigma_{\mathrm{flood}}^2 I_2)$. Recall that the sum of squares of two independent zero-mean Gaussians of variance $\sigma_{\mathrm{flood}}^2$ follows a chi-squared distribution with 2 degrees of freedom scaled by $\sigma_{\mathrm{flood}}^2$, which is identically an exponential distribution $\mathrm{Exp}(1/(2\sigma_{\mathrm{flood}}^2))$ with survival function $\Pr[R_k^2 > 1] = \exp(-1/(2\sigma_{\mathrm{flood}}^2))$. Because the $N/2$ slots are flooded independently, the probability that at least one slot exceeds the unit disk is the complement of all $N/2$ slots staying inside:
+\[
+P_{\mathrm{false}}(\sigma_{\mathrm{flood}}) = 1 - \left(1 - e^{-1/(2\sigma_{\mathrm{flood}}^2)}\right)^{N/2}.
+\]
+At $\sigma_{\mathrm{flood}} = 0.20$ and $N = 4096$, $e^{-1/(2\cdot 0.20^2)} = e^{-12.5} \approx 3.727 \times 10^{-6}$, giving $P_{\mathrm{false}} = 1 - (1 - 3.727\times 10^{-6})^{2048} \approx 0.00760$. Repeating each query $\mathrm{maj} = 2t+1$ times with independent flooding draws causes a majority-vote error if and only if at least $t+1$ of the $\mathrm{maj}$ draws err. For $\mathrm{maj} = 7$ ($t=3$) and $p_q \approx 0.00760$, the binomial tail satisfies
+\[
+p_{\mathrm{maj}}(7) = \sum_{j=4}^{7} \binom{7}{j} p_q^j (1 - p_q)^{7-j} \le \binom{7}{4} p_q^4 \approx 35 \cdot (0.00760)^4 \approx 1.17 \times 10^{-7}.
+\]
+Across $\approx 6{,}827$ logical queries, the expected number of corrupted decisions is $< 10^{-3}$, explaining $10/10$ exact recovery at $\sigma_{\mathrm{flood}} = 0.20$.
+\end{proof}
+
+\begin{algorithm}[t]
+\caption{Flooding-Resilient $\CtS$ ($\alpha^*=2.0$) \& Compact BIHT}
+\label{alg:flood}
+\scriptsize
+\KwIn{Probe $\ct_1$, flooding oracle $\Oreact$, majority count $\mathrm{maj}$}
+\KwOut{Recovered secret $s \in \{-1,0,1\}^N$}
+\uIf{$\CtS$ keys available (\texttt{flood\_c2s}, $\alpha^*=2.0$, $\mathrm{maj}=7$)}{
+    $(\ct_{2R}, \ct_{2I}) \leftarrow \CtS_\Delta(\ct_1)$\;
+    \ForEach{slot $k$ of $\ct_{2R}, \ct_{2I}$}{
+        Query $\Oreact(\alpha^* \ct_{2,\beta}[k])$ $\mathrm{maj}$ times; if majority \texttt{valid}, set $s_j \leftarrow 0$\;
+        Else query $\Oreact(\alpha^* \ct_{2,\beta}[k] - \alpha^*)$ $\mathrm{maj}$ times; set $s_j \leftarrow +1$ if majority \texttt{valid} else $-1$\;
+    }
+}
+\Else(\texttt{flood\_biht}, $R=80.0$, $\mathrm{maj}=3$, 0 Galois keys){
+    Query $M = c\cdot h$ random slots of $\ct_1$ with $R=80.0$ using $\mathrm{maj}=3$ voting\;
+    Run $200$ BIHT iterations with $\mathcal{H}_h$ and round $\mathrm{sgn}(\hat{x})$\;
+}
+\end{algorithm}
+
+\begin{corollary}[Zero-$\pk$ and Threshold CKKS Equivalence]
+Let $\ct_{\mathrm{probe}} = (0, \Delta) \in R_q^2$. (i) In a zero-$\pk$ deployment releasing only $\evk$, $\CtS_\Delta(\ct_{\mathrm{probe}})$ followed by plaintext subtraction $\ct_{\mathrm{tmp}} - \pi^{(k,\alpha)}$ satisfies Theorem~3.1 with $B_{\mathrm{shift}}^{\mathrm{coeff}} = B_{\mathrm{off}}^{\mathrm{slot}} = 0$. (ii) In $(P,P)$-threshold CKKS ($\sk_{\mathrm{global}} = \sum_{p=0}^{P-1} \sk_p$), party $p$'s partial decryption of $\ct_{\mathrm{probe}}$ evaluates $\Delta \sk_p + e_{\mathrm{smudge}}$, so \texttt{noc2s} ($W=0.45\sigma, R=20000$) with plaintext subtraction recovers $\sk_p$ with $0$ Galois keys.
+\end{corollary}
+\begin{proof}
+For $\ct_{\mathrm{probe}} = (0, \Delta) \in R_q^2$, decryption evaluates $\langle \ct_{\mathrm{probe}}, (1, s) \rangle = 0 + \Delta \cdot s = \Delta s \pmod{q}$, eliminating $e_{\pk}$ completely ($B_{\mathrm{shift}}^{\mathrm{coeff}} = 0$). Applying $\CtS_\Delta$ using only $\evk$ yields $(\ct_{2R}, \ct_{2I})$ with slot noise bounded by $B_{\CtS}^{\mathrm{slot}}$. Subtracting the plaintext encoding $\pi^{(k,\alpha)}$ directly via homomorphic ciphertext-plaintext subtraction $\ct_{\mathrm{tmp}} - \pi^{(k,\alpha)}$ shifts the constant term $c_0$ without $\pk$ encryption, so $B_{\mathrm{off}}^{\mathrm{slot}} = 0$ and Theorem~3.1 holds verbatim.
+
+In the $(P,P)$-threshold setting, where $\sk_{\mathrm{global}} = \sum_{p=0}^{P-1} \sk_p$ and $\pk_{\mathrm{global}} = (-a \cdot \sk_{\mathrm{global}} + e, a)$, encrypting an offset under $\pk_{\mathrm{global}}$ would produce $(c_0', c_1')$ satisfying $c_0' + c_1'\sk_{\mathrm{global}} = \mathrm{pt}_{\mathrm{off}} + e'$. Feeding that ciphertext to party $p$'s partial-decryption oracle $c_0' + c_1'\sk_p$ would leave an uncancelled $c_1'(\sk_p - \sk_{\mathrm{global}})$ term. Instead, crafting $\ct_{\mathrm{probe}} = (0, \Delta)$ and subtracting $\mathrm{pt}_{\mathrm{off}}$ as a plaintext produces $(-\mathrm{pt}_{\mathrm{off}}, \Delta \pi_{\mathrm{mask}})$, whose partial decryption by party $p$ is $\Delta \pi_{\mathrm{mask}} \sk_p - \mathrm{pt}_{\mathrm{off}} + e_{\mathrm{smudge}}$. With $W = 0.45\sigma$ ($\approx 16.63$ at $N=4096, p=2/3$) and $R = 20000$, the bin step is $W/R \approx 8.31 \times 10^{-4} > 8\sigma_{\mathrm{smudge}}$ at $\sigma_{\mathrm{smudge}} = 10^{-4}$, while curvature $y_{\max}^2/(2R) < 0.7 \ll W$, preserving exact bin recovery for $\sk_p$ with $0$ Galois keys.
+\end{proof}
+For sparse keys, \textbf{compact-radius BIHT} (\texttt{flood\_biht}) replaces $R=32511$ with $R = 80.0$ ($\alpha = 1/80$), keeping $|z_k/R| \approx 10\,\sigma_{\mathrm{flood}}$ at $\sigma_{\mathrm{flood}}=0.01$, and adds $\mathrm{maj}=3$ voting.
+
+For \textbf{zero-$\pk$} clients (\texttt{evk}), feeding $\ct_{\mathrm{probe}} = (0, \Delta)$ into $\CtS$ + plaintext \texttt{Sub} uses zero $\pk$ material. For \textbf{$(P,P)$-threshold CKKS} ($\sk_{\mathrm{global}} = \sum_{p=0}^{P-1} \sk_p$), feeding $\ct_{\mathrm{probe}} = (0, \Delta)$ + plaintext \texttt{Sub} (avoiding $\pk_{\mathrm{global}}$ vs.\ $\sk_p$ mismatch) into party $p$'s partial-decryption oracle ($e_{\mathrm{smudge}} \sim \mathcal{N}(0, 10^{-8})$) and running \texttt{noc2s} ($W=0.45\sigma, R=20000$) recovers $\sk_p$ with $0$ Galois keys.
+
+\textbf{Connecting Theory to Empirical Evaluation.} The theoretical framework in Section~3 makes four sharp, testable predictions: (i) radix $B=8$ packing approaches $H_p(s)$, while $\{0,1\}$ LWE solving time depends only on $K$ and not on $N$; (ii) \texttt{noc2s} coefficient error remains flat in $N$; (iii) 1-bit BIHT exhibits a sharp phase transition in $c=M/h$ that active uncertainty sampling shifts leftward; and (iv) noise flooding fails below $\sigma_{\mathrm{flood}} = 0.25$ against optimal-margin majority voting. Section~4 systematically tests each prediction in Lattigo v6.
+
+\section{Experimental Validation}
+All experiments were implemented in Go (Lattigo v6) and Python (\texttt{fpylll} LLL $\delta=0.95$) on a 56-core Linux host (\texttt{GOMAXPROCS} matched to \texttt{-workers}). Table~\ref{tab:params} lists the evaluated CKKS parameter regimes, covering low- to high-precision leveled and C2S-capable settings.
+
+\textbf{Execution Methodology.} Every reported trial generates a fresh RLWE keypair $(\sk, \pk)$ (and fresh Galois keys $\evk$ when $\CtS$ is enabled), executes the end-to-end attack from public material only, and verifies exact coefficient-by-coefficient recovery $\hat{s} = s$ across all $N$ coordinates. For multi-trial benchmarks (Experiment~1), we run $100\times$ independent trials for all $N=4096$ $\CtS$, \texttt{grouptest}, and BIHT configurations, $20\times$ trials for Gaussian $\sigma=3.2$, \texttt{noc2s} $p=2/3$, and $N=16384$ \texttt{grouptest}, and $10\times$ trials for $N=16384$ $\CtS$ and $N=65536$ \texttt{grouptest}. We report exact recovery counts alongside sample mean and standard deviation ($\mu \pm \sigma$) for both query count and end-to-end wall-clock runtime.
+
+\textbf{Hardware and Parallelism.} Unlike single-threaded baseline evaluations, real-world malicious servers can parallelize independent slot queries across multiple threads. Our Go worker pool (\texttt{runPool}) assigns pre-allocated \texttt{Evaluator}, \texttt{Encoder}, \texttt{Encryptor}, and \texttt{Decryptor} instances per worker, eliminating lock contention on polynomial buffers. When running concurrent benchmarks on the 56-core host, pinning \texttt{GOMAXPROCS} to the worker count avoids OS scheduler thrashing.
+
+\begin{table*}[t]
+\centering
+\caption{Evaluated Lattigo v6 CKKS parameter regimes.}
+\label{tab:params}
+\scriptsize
+\begin{tabular}{cccccc}
+\toprule
+$\log_2 N$ & $\log_2 q_0$ & $\log_2 \Delta$ & \textbf{Modulus Chain ($\log Q$)} & \textbf{$\CtS$ Levels} & \textbf{Evaluated Modes} \\
+\midrule
+12 & 35 & 30 & $[35, 50^5]$ ($\sim 285$ bits) & 4 & \texttt{c2s}, \texttt{grouptest}, \texttt{flood\_c2s}, \texttt{evk} \\
+12 & 35 & 30 & $[35, 50]$ ($85$ bits) & 0 & \texttt{noc2s}, BIHT, \texttt{active\_biht}, \texttt{flood\_biht}, \texttt{threshold} \\
+13 & 40 & 35 & $[40, 50^5]$ / $[40, 50]$ & 4 / 0 & \texttt{skip-k} Pareto (Exp 3), $N$-independence (Exp 6) \\
+14 & 45 & 40 & $[45, 50^5]$ / $[45, 50]$ & 4 / 0 & Multi-trial (Exp 1), Pareto (Exp 3), $N$-indep. (Exp 6) \\
+15 & 50 & 45 & $[50, 50]$ ($100$ bits) & 0 & $N$-independence confirmation (Exp 6) \\
+16 & 55 & 50 & $[55, 50^5]$ / $[55, 50]$ & 4 / 0 & Multi-trial \texttt{grouptest} (Exp 1), $N$-indep. (Exp 6) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+
+\subsection{Multi-Trial Statistics (Experiment 1)}
+Table~\ref{tab:exp1} reports $100\times$ trials at $N=4096$ and $10\text{--}20\times$ trials at $N \in \{16384, 65536\}$ and Gaussian secrets. Every single $\CtS$, \texttt{grouptest}, and $c=12$ BIHT configuration achieved $100\%$ exact recovery across all trials, confirming zero cherry-picking and tight standard deviations ($< 1\%$ of the mean query count).
+
+For dense Bernoulli ternary secrets at $N=4096$, radix $B=8$ packing recovers $p=1/3$ in $5{,}241.56 \pm 57.70$ queries, $p=1/2$ in $6{,}144.20 \pm 33.28$ queries, $p=2/3$ in $6{,}529.72 \pm 11.17$ queries ($1.005\times H_{2/3}(s)$), and $p=0.9$ in $5{,}775.25 \pm 32.09$ queries. At $N=16384$ ($p=2/3$), $B=8$ achieves $10/10$ exact in $26{,}123.10 \pm 17.11$ queries ($61.17\,\mathrm{s}$). For discrete Gaussian $\sigma=3.2$ ($S=20$), bounded-secret bisection achieves $20/20$ exact in $15{,}384.95 \pm 69.24$ queries ($21.63\,\mathrm{s}$).
+
+For sparse secrets, known-$h$ Hwang GBSA achieves $100/100$ exact at $N=4096$ in $268.86 \pm 2.66$ ($h=32$), $476.69 \pm 3.46$ ($h=64$), and $827.13 \pm 5.05$ ($h=128$) queries, while adaptive unknown-$h$ GBSA incurs only $+15\text{--}19$ extra queries ($284.16$, $493.65$, and $845.80$). At $N=65{,}536$ ($h=128$), known-$h$ GBSA achieves $10/10$ exact in $1{,}339.80 \pm 5.01$ queries ($0.0204N$, a $49\times$ reduction over $N+h$). Without Galois keys, $c=12$ passive BIHT achieves $100/100$ exact across $h \in \{32, 64, 128\}$ in $768$, $1{,}536$, and $3{,}072$ queries ($2.94\text{--}4.40\,\mathrm{s}$), and \texttt{noc2s} ($w=0.45$) recovers $19/20$ dense $p=2/3$ keys in $13{,}336.15 \pm 35.49$ queries ($0$ Galois keys).
+
+\begin{table*}[t]
+\centering
+\caption{Multi-trial statistics (Experiment 1, \texttt{exp1\_stats.txt}).}
+\label{tab:exp1}
+\scriptsize
+\begin{tabular}{llccrr}
+\toprule
+\textbf{Mode} & \textbf{Secret} & $\log N$ & \textbf{Exact} & \textbf{Queries ($\mu \pm \sigma$)} & \textbf{Wall Time ($\mu \pm \sigma$)} \\
+\midrule
+\texttt{c2s} ($B=8$) & $p=1/3$ & 12 & 100/100 & $5{,}241.56 \pm 57.70$ & $8.8348 \pm 2.0962\,\mathrm{s}$ \\
+\texttt{c2s} ($B=8$) & $p=1/2$ & 12 & 100/100 & $6{,}144.20 \pm 33.28$ & $9.6084 \pm 1.9116\,\mathrm{s}$ \\
+\texttt{c2s} ($B=8$) & $p=2/3$ & 12 & 100/100 & $6{,}529.72 \pm 11.17$ & $13.3320 \pm 5.0877\,\mathrm{s}$ \\
+\texttt{c2s} ($B=8$) & $p=0.9$ & 12 & 100/100 & $5{,}775.25 \pm 32.09$ & $10.4274 \pm 3.0239\,\mathrm{s}$ \\
+\texttt{c2s} & $\sigma=3.2$ & 12 & 20/20 & $15{,}384.95 \pm 69.24$ & $21.6345 \pm 8.9952\,\mathrm{s}$ \\
+\texttt{c2s} ($B=8$) & $p=2/3$ & 14 & 10/10 & $26{,}123.10 \pm 17.11$ & $61.1653 \pm 8.5583\,\mathrm{s}$ \\
+\texttt{grouptest} (known-$h$) & $h=32 / 64 / 128$ & 12 & 100/100 each & $268.86 / 476.69 / 827.13$ & $4.68 / 4.60 / 7.32\,\mathrm{s}$ \\
+\texttt{grouptest} (adaptive) & $h=32 / 64 / 128$ & 12 & 100/100 each & $284.16 / 493.65 / 845.80$ & $3.77 / 4.15 / 10.35\,\mathrm{s}$ \\
+\texttt{grouptest} (known-$h$) & $h=128$ & 14 / 16 & 20/20, 10/10 & $1{,}085.85 / 1{,}339.80$ & $30.68 / 89.28\,\mathrm{s}$ \\
+\texttt{noc2s} BIHT ($c=12$) & $h=32 / 64 / 128$ & 12 & 100/100 each & $768 / 1{,}536 / 3{,}072$ & $2.94 / 3.10 / 4.40\,\mathrm{s}$ \\
+\texttt{noc2s} ($w=0.45$) & $p=2/3$ & 12 & 19/20 & $13{,}336.15 \pm 35.49$ & $12.5809 \pm 1.6350\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{BIHT Phase Transition and Active-Learning Gain (Experiment 4)}
+To replace heuristic oversampling choices with an exact sample-complexity boundary, Experiment~4 sweeps $M = c \cdot h$ across $c \in \{3, 4, 6, 8, 12\}$ and $h \in \{16, 32, 64, 128, 256\}$ at $N=4096$ with $100$ trials per cell ($2{,}500$ trials total). Table~\ref{tab:biht} and Fig.~\ref{fig:biht_curve} reveal a sharp 1-bit compressed sensing phase transition at $c \approx 7\text{--}8$: below $c=4$, recovery is $0/100$ across every sparsity; at $c=6$, only $h \ge 128$ begins to succeed ($15/100$ and $64/100$); at $c=8$, success jumps to $62/100$ ($h=16$), $92/100$ ($h=32$), $97/100$ ($h=64$), $99/100$ ($h=128$), and $98/100$ ($h=256$); and at $c=12$, every tested sparsity reaches $100/100$ exact ($0.87\text{--}4.39\,\mathrm{s}$).
+
+Crucially, Active BIHT (\texttt{active\_biht.go}) shifts this phase transition leftward: at $h=128$, Stage-2 boundary-uncertainty querying achieves $17/20$ at $c=7.0$ ($1{,}792$ queries) and $20/20$ exact at $c=8.0$ ($2{,}048$ queries $= 0.500N$, $5.52\,\mathrm{s}$), reducing the $100\%$-exact query budget by $33.3\%$ relative to passive $c=12$.
+
+\begin{table}[t]
+\centering
+\caption{Passive BIHT phase transition ($N=4096$, 100 trials/cell, Exp.~4).}
+\label{tab:biht}
+\scriptsize
+\begin{tabular}{rrrrrr}
+\toprule
+$h$ & $c=3$ & $c=4$ & $c=6$ & $c=8$ & $c=12$ \\
+\midrule
+16 & 0/100 & 0/100 & 0/100 & 62/100 & \textbf{100/100} (384q) \\
+32 & 0/100 & 0/100 & 0/100 & 92/100 & \textbf{100/100} (768q) \\
+64 & 0/100 & 0/100 & 0/100 & 97/100 & \textbf{100/100} (1,536q) \\
+128 & 0/100 & 0/100 & 15/100 & 99/100 & \textbf{100/100} (3,072q) \\
+256 & 0/100 & 0/100 & 64/100 & 98/100 & \textbf{100/100} (4,096q) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.3cm,
+    xlabel={Oversampling Factor $c = M/h$},
+    ylabel={Exact Recovery (\%)},
+    xmin=3, xmax=12, ymin=0, ymax=105,
+    xtick={3,4,6,8,12},
+    legend pos=south east,
+    legend style={font=\tiny},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[mark=o, blue, thick] coordinates {(3,0)(4,0)(6,0)(8,62)(12,100)};
+\addlegendentry{$h=16$ (Passive)}
+\addplot[mark=square, red, thick] coordinates {(3,0)(4,0)(6,0)(8,92)(12,100)};
+\addlegendentry{$h=32$ (Passive)}
+\addplot[mark=triangle, teal, thick] coordinates {(3,0)(4,0)(6,15)(8,99)(12,100)};
+\addlegendentry{$h=128$ (Passive)}
+\addplot[mark=diamond*, black, dashed, thick] coordinates {(6,5)(7,85)(8,100)};
+\addlegendentry{$h=128$ (Active)}
+\end{axis}
+\end{tikzpicture}
+\caption{BIHT 1-bit CS phase transition (Experiment 4) and Active BIHT improvement at $h=128$.}
+\label{fig:biht_curve}
+\end{figure}
+
+\subsection{\texttt{skip-k} Pareto Frontier (Experiment 3)}
+At $N=4096, p=2/3$, sweeping \texttt{skip-k} $K \in \{64, 96, 128, 160, 192, 224, 256\}$ (Table~\ref{tab:pareto}, Fig.~\ref{fig:pareto_curve}) traces the query-vs-LLL frontier. At $K=128$, LLL time stays invariant at $3.11\text{--}3.20\,\mathrm{s}$ across $N \in \{4096, 8192, 16384\}$.
+
+\begin{table}[t]
+\centering
+\caption{\texttt{skip-k} Pareto sweep ($\CtS$ $p=2/3$, \texttt{solve\_lwe.py} LLL $\delta=0.95$, Exp.~3).}
+\label{tab:pareto}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrcccc}
+\toprule
+$N$ & $K$ & \textbf{Exact} & \textbf{Queries} & \textbf{LWE ($m,\mathrm{dim},\mathrm{limbs}$)} & \textbf{LLL Time} \\
+\midrule
+4096 & 64 & 5/5 & 6,414--6,433 & (15, 80, 1) & 0.17--0.18\,s \\
+4096 & 96 & 5/5 & 6,370--6,384 & (26, 123, 1) & 0.88--0.91\,s \\
+4096 & 128 & 5/5 & 6,304--6,321 & (40, 169, 1) & 3.11--3.20\,s \\
+4096 & 160 & 5/5 & 6,262--6,282 & (23, 184, 2) & 28.17--32.57\,s \\
+4096 & 192 & 2/2 & 6,214--6,232 & (31, 224, 2) & 86.73--91.69\,s \\
+4096 & 224 & 1/1 & 6,178 & (40, 265, 2) & 206.16\,s \\
+4096 & 256 & 1/1 & 6,097 ($0.939H$) & (50, 307, 2) & 410.37\,s \\
+8192 & 128 & 1/1 & 12,855 & (40, 169, 1) & 3.15\,s \\
+16384 & 128 & 1/1 & 25,917 & (40, 169, 1) & 3.14\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.0cm,
+    ymode=log,
+    xlabel={\texttt{skip-k} Coordinates ($K$)},
+    ylabel={LLL Wall Time (s)},
+    xmin=64, xmax=256,
+    xtick={64,96,128,160,192,224,256},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[mark=*, blue, thick] coordinates {(64,0.175)(96,0.90)(128,3.16)(160,30.4)(192,89.2)(224,206.16)(256,410.37)};
+\end{axis}
+\end{tikzpicture}
+\caption{\texttt{skip-k} LLL wall time at $N=4096$ showing the 1-limb $\to$ 2-limb jump at $K=128 \to 160$.}
+\label{fig:pareto_curve}
+\end{figure}
+
+\subsection{Noisy Oracles, Noise Flooding, and \texorpdfstring{$N$}{N}-Independence (Experiments 2, 5, 6)}
+Table~\ref{tab:noisy} summarizes Experiment~2 ($\varepsilon \in \{0, 0.001, 0.01, 0.05, 0.10\}$). At $\varepsilon=0.001$, \texttt{noc2s} BIHT ($\mathrm{maj}=1$) achieves $20/20$ exact, whereas $\CtS$ and \texttt{grouptest} require $\mathrm{maj}=3$.
+
+Table~\ref{tab:flood} summarizes Experiment~5 ($\sigma_{\mathrm{flood}} \in [0, 0.40]$). Naive BIHT ($R=32511$) dies at $\sigma_{\mathrm{flood}}=0.01$, while $B=1$ $\CtS$ collapses at $\sigma_{\mathrm{flood}}=0.20$. Our \texttt{flood\_biht} ($R=80, \mathrm{maj}=3$) achieves $10/10$ at $\sigma_{\mathrm{flood}}=0.01$ ($7{,}680$q), and \texttt{flood\_c2s} ($\alpha^*=2.0, \mathrm{maj}=7$) achieves $10/10$ at $\sigma_{\mathrm{flood}}=0.20$ ($47{,}789.00 \pm 144.78$q), failing only at $\sigma_{\mathrm{flood}}=0.25$ ($0/5$).
+
+Table~\ref{tab:nindep} confirms Theorem~\ref{thm:n_indep} (Experiment~6): \texttt{max\_coeff\_err} stays flat in $[0.363, 0.490] < 0.5$ across $N \in \{4096..65536\}$. Finally, \texttt{evk} achieves $20/20$ exact ($6{,}826.20 \pm 31.69$q, $3.64\,\mathrm{s}$) and \texttt{threshold} ($P=3$, $\sigma_{\mathrm{smudge}}=10^{-4}$, $0$ Galois keys) recovers $\sk_0$ in $10/10$ trials ($13{,}403.50 \pm 30.27$q, $6.17\,\mathrm{s}$).
+
+\begin{table*}[t]
+\centering
+\caption{Noisy-oracle sweep (Exp.~2, $N=4096$, 20 trials/cell; 10 for $\mathrm{maj}=7$).}
+\label{tab:noisy}
+\scriptsize
+\begin{tabular}{rcccccc}
+\toprule
+$\varepsilon$ & \texttt{noc2s} BIHT ($\mathrm{maj}=1$) & \texttt{grouptest} ($\mathrm{maj}=1$) & \texttt{grouptest} ($\mathrm{maj}=3$) & \texttt{c2s} ($\mathrm{maj}=1$) & \texttt{c2s} ($\mathrm{maj}=3$) & \texttt{c2s} ($\mathrm{maj}=7$) \\
+\midrule
+0.000 & 20/20 (2,560q) & 20/20 (826.0q) & --- & 20/20 (6,531.6q) & --- & --- \\
+0.001 & \textbf{20/20} (2,560q) & 14/20 (825.1q) & \textbf{20/20} (2,480.0q) & 0/20 (6,527.1q) & \textbf{20/20} (19,583.7q) & --- \\
+0.010 & 2/20 (2,560q) & 0/20 (827.9q) & 17/20 (2,479.4q) & 0/20 (6,508.9q) & 4/20 (19,577.0q) & --- \\
+0.050 & 0/20 (2,560q) & 0/20 (823.8q) & 0/20 (2,484.9q) & 0/20 (6,457.3q) & 0/20 (19,552.4q) & 1/10 (45,653.3q) \\
+0.100 & 0/20 (2,560q) & 0/20 (821.9q) & 0/20 (2,478.3q) & 0/20 (6,428.7q) & 0/20 (19,447.1q) & 0/10 (45,639.3q) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Noise-flooding defense curve (Exp.~5, $N=4096$, 20 trials/cell).}
+\label{tab:flood}
+\scriptsize
+\begin{tabular}{rccc}
+\toprule
+$\sigma_{\mathrm{flood}}$ & \texttt{c2s} ($B=1, p=2/3$) & \texttt{grouptest} ($h=128$) & \texttt{noc2s} BIHT ($R=32511$) \\
+\midrule
+0.00 & 20/20 ($6{,}824.45 \pm 19.30$) & 20/20 ($826.25 \pm 3.88$) & 20/20 ($2{,}560.00 \pm 0.00$) \\
+0.01 & 20/20 ($6{,}824.90 \pm 29.94$) & 20/20 ($827.00 \pm 6.01$) & \textbf{0/20} ($2{,}560.00 \pm 0.00$) \\
+0.05 & 20/20 ($6{,}826.65 \pm 26.47$) & 20/20 ($827.60 \pm 5.02$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.10 & 20/20 ($6{,}822.60 \pm 18.23$) & 20/20 ($827.25 \pm 4.17$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.15 & 20/20 ($6{,}821.20 \pm 23.91$) & 20/20 ($828.40 \pm 4.51$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.20 & \textbf{0/20} ($6{,}840.90 \pm 24.22$) & \textbf{1/20} ($828.80 \pm 4.41$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.25 & 0/20 ($7{,}513.35 \pm 20.10$) & 0/20 ($862.10 \pm 2.34$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.30 & 0/20 ($8{,}191.55 \pm 0.83$) & 0/20 ($882.65 \pm 0.88$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+0.40 & 0/20 ($8{,}192.00 \pm 0.00$) & 0/20 ($883.00 \pm 0.00$) & 0/20 ($2{,}560.00 \pm 0.00$) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+
+\begin{table}[t]
+\centering
+\caption{$N$-independence confirmation (\texttt{noc2s}, $\gamma=0.45, p=2/3$, Exp.~6).}
+\label{tab:nindep}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrccrr}
+\toprule
+$\log N$ & $N$ & \textbf{Exact} & \textbf{Ratio ($Q/N$)} & \texttt{max\_coeff\_err} & \textbf{Wall Time} \\
+\midrule
+12 & 4,096 & 5/5 & 3.248--3.272 & 0.363--0.435 & $10.51 \pm 0.58\,\mathrm{s}$ \\
+13 & 8,192 & 5/5 & 3.271--3.286 & 0.386--0.490 & $46.27 \pm 2.45\,\mathrm{s}$ \\
+14 & 16,384 & 3/3 & 3.269--3.279 & 0.396--0.421 & $168.26 \pm 31.47\,\mathrm{s}$ \\
+15 & 32,768 & 1/1 & 3.278 & 0.473 & $938.77\,\mathrm{s}$ \\
+16 & 65,536 & 1/1 & 3.271 & 0.485 & $2{,}767.92\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.0cm,
+    xmode=log,
+    xlabel={Oracle Bit-Flip Probability $\varepsilon$},
+    ylabel={Exact Recovery (\%)},
+    xmin=0.0005, xmax=0.1, ymin=0, ymax=105,
+    xtick={0.001,0.01,0.05,0.1},
+    xticklabels={$10^{-3}$,$10^{-2}$,$0.05$,$0.1$},
+    legend pos=south west,
+    legend style={font=\tiny},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[mark=o, blue, thick] coordinates {(0.001,100)(0.01,10)(0.05,0)(0.1,0)};
+\addlegendentry{\texttt{noc2s} BIHT ($\mathrm{maj}=1$)}
+\addplot[mark=square, red, thick] coordinates {(0.001,70)(0.01,0)(0.05,0)(0.1,0)};
+\addlegendentry{\texttt{grouptest} ($\mathrm{maj}=1$)}
+\addplot[mark=square*, red, dashed, thick] coordinates {(0.001,100)(0.01,85)(0.05,0)(0.1,0)};
+\addlegendentry{\texttt{grouptest} ($\mathrm{maj}=3$)}
+\addplot[mark=triangle, teal, thick] coordinates {(0.001,0)(0.01,0)(0.05,0)(0.1,0)};
+\addlegendentry{\texttt{c2s} ($\mathrm{maj}=1$)}
+\addplot[mark=triangle*, teal, dashed, thick] coordinates {(0.001,100)(0.01,20)(0.05,0)(0.1,0)};
+\addlegendentry{\texttt{c2s} ($\mathrm{maj}=3$)}
+\end{axis}
+\end{tikzpicture}
+\caption{Noisy-oracle sweep (Experiment 2): \texttt{noc2s} BIHT tolerates $\varepsilon=10^{-3}$ with $\mathrm{maj}=1$, while \texttt{c2s} and \texttt{grouptest} require $\mathrm{maj}=3$.}
+\label{fig:noisy_curve}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.3cm,
+    xlabel={Flooding Noise Std.\ Dev.\ $\sigma_{\mathrm{flood}}$},
+    ylabel={Exact Recovery (\%)},
+    xmin=0, xmax=0.30, ymin=0, ymax=105,
+    xtick={0,0.05,0.10,0.15,0.20,0.25,0.30},
+    legend pos=south west,
+    legend style={font=\tiny},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[mark=o, blue, thick] coordinates {(0,100)(0.01,100)(0.05,100)(0.10,100)(0.15,100)(0.20,0)(0.25,0)(0.30,0)};
+\addlegendentry{\texttt{c2s} ($B=1$, $\mathrm{maj}=1$)}
+\addplot[mark=square, red, thick] coordinates {(0,100)(0.01,100)(0.05,100)(0.10,100)(0.15,100)(0.20,5)(0.25,0)(0.30,0)};
+\addlegendentry{\texttt{grouptest} ($\mathrm{maj}=1$)}
+\addplot[mark=triangle, teal, thick] coordinates {(0,100)(0.01,0)(0.05,0)(0.10,0)(0.15,0)(0.20,0)};
+\addlegendentry{Naive BIHT ($R=32511$)}
+\addplot[mark=diamond*, black, dashed, thick] coordinates {(0,100)(0.20,100)(0.25,0)};
+\addlegendentry{\texttt{flood\_c2s} ($\alpha^*=2, \mathrm{maj}=7$)}
+\end{axis}
+\end{tikzpicture}
+\caption{Noise-flooding defense curve (Experiment 5) and \texttt{flood\_c2s} bypass at $\sigma_{\mathrm{flood}}=0.20$.}
+\label{fig:flood_curve}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.0cm,
+    xmode=log,
+    log basis x=2,
+    xlabel={Ring Dimension $N$},
+    ylabel={\texttt{max\_coeff\_err} (max over trials)},
+    xmin=4096, xmax=65536, ymin=0, ymax=0.65,
+    xtick={4096,8192,16384,32768,65536},
+    xticklabels={$2^{12}$,$2^{13}$,$2^{14}$,$2^{15}$,$2^{16}$},
+    legend pos=south east,
+    legend style={font=\tiny},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[mark=*, blue, thick] coordinates {(4096,0.435)(8192,0.490)(16384,0.421)(32768,0.473)(65536,0.485)};
+\addlegendentry{Measured \texttt{max\_coeff\_err}}
+\addplot[red, dashed, thick] coordinates {(4096,0.5)(65536,0.5)};
+\addlegendentry{Rounding threshold $0.5$}
+\end{axis}
+\end{tikzpicture}
+\caption{$N$-independence confirmation (Experiment 6): \texttt{max\_coeff\_err} remains flat below $0.5$ from $N=4096$ to $N=65536$.}
+\label{fig:nindep_curve}
+\end{figure}
+
+\subsection{Empirical Noise Profile \& Query-to-Entropy Validation}
+To confirm the analytical slot-margin and modulus bounds, we observe across all Lattigo v6 $\CtS$ regimes that the coefficient-domain error $\|m^{(2)} - \Delta s\|_\infty$ stays below $2^{17.3}$ (safely under $B_{\CtS}^{\mathrm{coeff}} \le 2^{18}$), while the slot-domain error $B_{\CtS}^{\mathrm{slot}}$ is at most $2^{-12.7}$ at $(12,35,30)$ and drops below $2^{-32.0}$ at $(16,55,50)$. Consequently, $\alpha B_{\CtS}^{\mathrm{slot}} \le 2^{-10.7} \ll \tau = 1$ holds across every tested parameter set.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.95\columnwidth,
+    height=4.0cm,
+    ybar,
+    bar width=7pt,
+    symbolic x coords={p=1/3,p=1/2,p=2/3,p=0.9},
+    xtick=data,
+    ymin=0.9, ymax=1.5,
+    ylabel={Queries / Entropy $Q / H_p(s)$},
+    legend pos=north west,
+    legend style={font=\tiny},
+    label style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    grid=major
+]
+\addplot[fill=blue!40] coordinates {(p=1/3,1.064)(p=1/2,1.000)(p=2/3,1.052)(p=0.9,1.388)};
+\addlegendentry{Baseline $B=1$~\cite{bian2026reaction}}
+\addplot[fill=teal!60] coordinates {(p=1/3,1.012)(p=1/2,1.000)(p=2/3,1.005)(p=0.9,1.210)};
+\addlegendentry{Radix $B=8$ (Ours)}
+\end{axis}
+\end{tikzpicture}
+\caption{Query-to-entropy ratio $Q/H_p(s)$ across Bernoulli ternary densities at $N=4096$: radix $B=8$ approaches $1.005\times H(s)$ at $p=2/3$.}
+\label{fig:entropy_ratio}
+\end{figure}
+
+\begin{table*}[t]
+\centering
+\caption{Novel CKKS attacks benchmark ($N=4096$, \texttt{novel\_bench.txt}).}
+\label{tab:novel}
+\scriptsize
+\begin{tabular}{llccrr}
+\toprule
+\textbf{Attack} & \textbf{Setting} & \textbf{Exact} & \textbf{Queries ($\mu \pm \sigma$)} & \textbf{Time ($\mu \pm \sigma$)} \\
+\midrule
+\texttt{active\_biht} & $h=128, c=6.0$ & 1/20 & $1{,}536.00 \pm 0.00$ & $5.0159 \pm 0.8369\,\mathrm{s}$ \\
+\texttt{active\_biht} & $h=128, c=7.0$ & 17/20 & $1{,}792.00 \pm 0.00$ & $6.0128 \pm 0.8502\,\mathrm{s}$ \\
+\texttt{active\_biht} & $h=128, c=8.0$ & \textbf{20/20} & $\mathbf{2{,}048.00 \pm 0.00}$ & $5.5212 \pm 1.3902\,\mathrm{s}$ \\
+\texttt{flood\_biht} & $h=128, \sigma=0.01, \mathrm{maj}=3$ & \textbf{10/10} & $7{,}680.00 \pm 0.00$ & $14.3720 \pm 2.0056\,\mathrm{s}$ \\
+\texttt{flood\_c2s} & $p=2/3, \sigma=0.20, \mathrm{maj}=7$ & \textbf{10/10} & $47{,}789.00 \pm 144.78$ & $38.4084 \pm 9.8200\,\mathrm{s}$ \\
+\texttt{flood\_c2s} & $p=2/3, \sigma=0.25, \mathrm{maj}=11$ & 0/5 & $82{,}385.60 \pm 211.67$ & $32.8098 \pm 2.7211\,\mathrm{s}$ \\
+\texttt{evk} (Zero-$\pk$) & $p=2/3$, 0 $\pk$ & \textbf{20/20} & $6{,}826.20 \pm 31.69$ & $3.6381 \pm 0.6886\,\mathrm{s}$ \\
+\texttt{threshold} ($P=3$) & $p=2/3, \sigma=10^{-4}$, 0 Gal. & \textbf{10/10} & $13{,}403.50 \pm 30.27$ & $6.1718 \pm 0.5126\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+
+\section{Countermeasures}
+Reaction leakage can be addressed at several layers. Below, we present two deployment-compatible mitigations and evaluate three alternative defenses that exhibit fundamental limitations.
+
+\textbf{Removing the Reaction Signal.} The oracle $\Oreact$ exists only because the client's externally visible behavior depends on the admissibility outcome. The most robust mitigation is to standardize the client's outward protocol response regardless of whether decoding/admissibility succeeds, handling failures internally without aborting or requesting retries in a server-observable manner.
+
+\textbf{Bounding and Monitoring Reactions.} When response standardization is infeasible, bounding the number of admissibility reactions per secret key provides a cheap complementary defense. Key recovery requires resolving enough coordinates (or Fourier slots) that the residual instance falls into LLL range or crosses the BIHT phase transition ($c \approx 7\text{--}8$); capping reactions below this threshold prevents full recovery. Even without a hard cap, our attacks induce $\sim 50\%$ rejection rates over hundreds to thousands of queries, yielding a strong statistical detection signal via per-key failure-rate monitoring.
+
+\textbf{Noise and Parameter Modifications.} Violating the slot-margin condition via parameter tuning is fragile because it directly degrades CKKS correctness on honest evaluations. Moreover, standard $\mathrm{IND\text{-}CPA}^D$ smudging ($\|e_{\mathrm{smdg}}\|_\infty \ll \Delta$) does not stop our $\CtS$ attack: our isolated slot reaches amplitude $\alpha = 4$ (or $\alpha^* = 2$), requiring flooding $\sigma_{\mathrm{flood}} \ge 0.25$ to defeat majority-voted $\CtS$ (Experiment~5 and Table~\ref{tab:novel}), which severely degrades CKKS precision.
+
+\textbf{Changing Cyclotomic Rings.} Our attacks rely on the public-key shift $(-b, -a+\Delta)$ or noiseless probe $(0,\Delta)$ and either $\CtS_\Delta$ or direct Fourier evaluation, remaining agnostic to the splitting behavior of $X^N + 1$. Migrating to non-power-of-two cyclotomics sacrifices optimized NTT pipelines without closing the reaction channel if an analogous embedding transform exists.
+
+\textbf{Cryptographic Integrity (vCCA).} Upgrading to verifiable FHE~\cite{cascudo2025verifiable} rejects crafted probe ciphertexts because the server cannot produce a proof of honest execution of a client-approved circuit, though at substantial prover overhead.
+
+\section{Conclusion and Open Questions}
+We demonstrated that 1-bit CKKS reaction attacks generalize far beyond $\CtS$-enabled, noiseless, single-party public-key deployments: radix packing hits $1.005 \times H(s)$, $\{0,1\}$ LWE cuts sparse lattice solving to $3.16\,\mathrm{s}$, \texttt{noc2s}/BIHT and Active BIHT eliminate Galois keys entirely, and compact-radius/optimal-margin coding defeats flooding up to $\sigma_{\mathrm{flood}} = 0.20$.
+
+\textbf{Open Questions (CKKS-Focused):} (i) bounding optimal per-key rejection detectors against active 1-bit CS schedules; (ii) closing the small gap between Active BIHT ($c=8$) and $O(h\log(N/h))$ without Galois keys; and (iii) designing lightweight partial-decryption validation for threshold CKKS.
+
+\begin{thebibliography}{24}
+\bibitem{bian2026reaction} S. Bian, H. Choe, J. Kim, and C. Lee, ``Reaction Attack on CKKS Deployments with Asymptotically Optimal Query Complexity,'' arXiv:2610.21127 (IEEE S\&P 2027), 2026.
+\bibitem{gentry2009fully} C. Gentry, ``Fully homomorphic encryption using ideal lattices,'' in \emph{ACM STOC}, 2009, pp. 169--178.
+\bibitem{brakerski2014leveled} Z. Brakerski, C. Gentry, and V. Vaikuntanathan, ``(Leveled) fully homomorphic encryption without bootstrapping,'' \emph{ACM TOCT}, vol. 6, no. 3, 2014.
+\bibitem{cheon2017homomorphic} J. H. Cheon, A. Kim, M. Kim, and Y. Song, ``Homomorphic encryption for arithmetic of approximate numbers,'' in \emph{ASIACRYPT}, 2017, pp. 409--437.
+\bibitem{ao2024autofhe} W. Ao and V. N. Boddeti, ``AutoFHE: Automated adaption of CNNs for efficient evaluation over FHE,'' in \emph{USENIX Security}, 2024, pp. 2173--2190.
+\bibitem{chillotti2020tfhe} I. Chillotti, N. Gama, M. Georgieva, and M. Izabach\`ene, ``TFHE: Fast fully homomorphic encryption over the torus,'' \emph{J. Cryptology}, vol. 33, no. 1, pp. 34--91, 2020.
+\bibitem{bleichenbacher1998chosen} D. Bleichenbacher, ``Chosen ciphertext attacks against protocols based on the RSA encryption standard PKCS\#1,'' in \emph{CRYPTO}, 1998, pp. 1--12.
+\bibitem{chaturvedi2022practical} B. Chaturvedi, A. Chakraborty, A. Chatterjee, and D. Mukhopadhyay, ``A practical full key recovery attack on TFHE and FHEW by inducing decryption errors,'' IACR ePrint, 2022.
+\bibitem{chaturvedi2024ask} B. Chaturvedi et al., ``Ask and Thou Shall Receive: Reaction-based full key recovery attacks on FHE,'' in \emph{ESORICS}, 2024, pp. 457--477.
+\bibitem{cheon2024attacks} J. H. Cheon, H. Choe, A. Passel\`egue, D. Stehl\'e, and E. Suvanto, ``Attacks against the IND-CPAD security of exact FHE schemes,'' in \emph{ACM CCS}, 2024, pp. 2505--2519.
+\bibitem{checri2024practical} M. Checri, R. Sirdey, A. Boudguiga, and J.-P. Bultel, ``On the practical $\mathrm{CPA}^D$ security of exact and threshold FHE schemes,'' in \emph{CRYPTO}, 2024, pp. 3--33.
+\bibitem{li2021security} B. Li and D. Micciancio, ``On the security of homomorphic encryption on approximate numbers,'' in \emph{EUROCRYPT}, 2021.
+\bibitem{albrecht2015concrete} M. R. Albrecht, R. Player, and S. Scott, ``On the concrete hardness of Learning with Errors,'' \emph{J. Math. Cryptol.}, vol. 9, no. 3, pp. 169--203, 2015.
+\bibitem{bergamaschi2025revisiting} F. Bergamaschi et al., ``Revisiting the security of approximate FHE with noise-flooding countermeasures,'' in \emph{PKC}, 2025, pp. 102--134.
+\bibitem{hu2020ind} X. Hu, W. Sun, and J. Jiang, ``IND-CVA security of lattice-based encryption,'' 2020.
+\bibitem{das2013ind} A. Das, S. Dutta, and A. Adhikari, ``Indistinguishability against chosen ciphertext verification attack revisited,'' in \emph{ProvSec}, 2013, pp. 104--120.
+\bibitem{loftus2011ind} J. Loftus et al., ``On CCA-secure somewhat homomorphic encryption,'' in \emph{SAC}, 2011.
+\bibitem{zhang2016reaction} Y. Zhang, D. Tang, and W. Susilo, ``Reaction attacks on Gentry's FHE,'' 2016.
+\bibitem{kumazaki2024optimal} Y. Kumazaki and S. Kaji, ``Query-optimal reaction attacks on TFHE,'' 2024.
+\bibitem{chenal2015key} M. Chenal and Q. Tang, ``On key recovery attacks against existing somewhat homomorphic encryption schemes,'' in \emph{LATINCRYPT}, 2015, pp. 239--258.
+\bibitem{aydin2022reveal} F. Aydin et al., ``RevEAL: Single-trace side-channel leakage of the SEAL homomorphic encryption library,'' in \emph{DATE}, 2022, pp. 1527--1532.
+\bibitem{chillotti2016attacking} I. Chillotti, N. Gama, and L. Goubin, ``Attacking FHE-based applications by software fault injections,'' IACR ePrint, 2016.
+\bibitem{bossuat2021efficient} J.-P. Bossuat et al., ``Efficient bootstrapping for approximate homomorphic encryption with non-sparse keys,'' in \emph{EUROCRYPT}, 2021, pp. 587--617.
+\bibitem{bossuat2025security} J.-P. Bossuat et al., ``Security guidelines for implementing homomorphic encryption,'' \emph{IACR CiC}, 2025.
+\bibitem{du2000combinatorial} D.-Z. Du and F. K. Hwang, \emph{Combinatorial Group Testing and Its Applications}, 2nd ed. World Scientific, 2000.
+\bibitem{jacques2013robust} L. Jacques et al., ``Robust 1-bit compressive sensing via binary stable embeddings of sparse vectors,'' \emph{IEEE TIT}, 2013.
+\bibitem{cascudo2025verifiable} I. Cascudo et al., ``Verifiable computation for approximate homomorphic encryption schemes,'' in \emph{CRYPTO}, 2025, pp. 643--677.
+\end{thebibliography}
+
+\appendices
+\section{Lattigo v6 Implementation \& Noise-Budget Details}
+\textbf{RNS \& Montgomery Handling.} In \texttt{buildShiftedCt}, $\ct_1 = (-b, -a+\Delta)$ is constructed across all RNS limbs $\ell \in \{0, \dots, L\}$ by negating $\pk$ in NTT form, adding $\Delta \bmod q_\ell$ at constant coefficient $0$ in NTT form, and converting via \texttt{IMForm} so $\ct_1$ has \texttt{IsNTT = true, IsMontgomery = false}.
+
+\textbf{Pure-\texttt{float64} \texttt{radix2FFT} BIHT.} Replacing Lattigo's full-ring encoder inside the $200$-iteration BIHT loop with a pure-\texttt{float64} \texttt{radix2FFT} on the $5^k \bmod 2N$ slot map reduces BIHT solver runtime from $\sim 1.8\,\mathrm{s}$ to $0.61\text{--}1.45\,\mathrm{s}$ (\texttt{h=32..128}).
+
+\textbf{Concurrent Worker Pool.} All oracle queries in \texttt{src/core/} and \texttt{src/extensions/} run across a lock-free atomic work-stealing pool (\texttt{runPool}) with per-worker pre-allocated \texttt{Evaluator}, \texttt{Encoder}, \texttt{Encryptor}, and \texttt{Decryptor} buffers, saturating up to 56 cores with \texttt{GOMAXPROCS} matched to \texttt{-workers}.
+
+\section{Douglas--Rachford Projection \& Zero-$\pk$ Algorithms}
+For coarse \texttt{noc2s} quantization ($W = 0.60\sigma$), direct rounding leaves a small number of residual errors because $W$ is wider than the $W=0.45\sigma$ threshold. To compress these errors into a small LLL-solvable subset without extra oracle queries, we apply Douglas--Rachford alternating projections:
+\[
+y^{(t+1)} = y^{(t)} + P_{\mathcal{C}_2}\big(2 P_{\mathcal{C}_1}(y^{(t)}) - y^{(t)}\big) - P_{\mathcal{C}_1}(y^{(t)}),
+\]
+where $\mathcal{C}_1 = \{x \in \R^N : \mathrm{Re}(Fx)_k \in [\mathrm{lo}_{r,k}, \mathrm{hi}_{r,k}],\; \mathrm{Im}(Fx)_k \in [\mathrm{lo}_{i,k}, \mathrm{hi}_{i,k}]\}$ enforces the quantized Fourier interval constraints and $\mathcal{C}_2 = [-1, 1]^N$ clamps time-domain coordinates to the ternary convex hull. Empirically at $W = 0.60\sigma$ ($11{,}965$ queries $= 2.92 N$, $0$ Galois keys), Douglas--Rachford reduces errors outside \texttt{skip-k=128} to $0$ (\texttt{wrong\_outside\_skip=0}), enabling $4096/4096$ exact recovery in $3.87\,\mathrm{s}$ LLL. Pushing further to $W = 0.70\sigma$ ($11{,}174$ queries $= 2.73 N$) leaves $1$ error outside \texttt{skip-k=160}, making $W=0.60\sigma$ + \texttt{skip-k=128} the clean sweet spot.
+
+\begin{algorithm}[t]
+\caption{Lattigo Slot-Frequency Map \& Negacyclic DFT}
+\label{alg:slotmap}
+\scriptsize
+\KwIn{Ring dimension $N$, secret vector $s \in \R^N$}
+\KwOut{Slot map $(\mathrm{slotFreq}, \mathrm{slotConj})$ and spectrum $z \in \C^{N/2}$}
+Initialize $\mathrm{pow5} \leftarrow 1$\;
+\For{$k = 0$ \textbf{to} $N/2 - 1$}{
+    \lIf{$\mathrm{pow5} < N$}{$\mathrm{slotFreq}[k] \leftarrow (\mathrm{pow5}-1)/2$; $\mathrm{slotConj}[k] \leftarrow \mathrm{true}$}
+    \lElse{$\mathrm{slotFreq}[k] \leftarrow (2N-\mathrm{pow5}-1)/2$; $\mathrm{slotConj}[k] \leftarrow \mathrm{false}$}
+    $\mathrm{pow5} \leftarrow (\mathrm{pow5} \cdot 5) \bmod 2N$\;
+}
+Twist $b_j \leftarrow s_j e^{-i\pi j / N}$ for $j \in [N]$; compute $z \leftarrow \mathrm{FFT}_N(b)[0 : N/2]$\;
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Zero-$\pk$ \texttt{evk} and Threshold CKKS Recovery}
+\label{alg:evk_thresh}
+\scriptsize
+\KwIn{Galois keys $\evk$ (for \texttt{evk}) or partial-decryption oracle $\Oreact^{(p)}$ (for \texttt{threshold}), scale $\Delta$}
+\KwOut{Full secret $s$ (or party share $\sk_p$)}
+Construct noiseless probe $\ct_{\mathrm{probe}} \leftarrow (0, \Delta)$ with zero $\pk$\;
+\uIf{\texttt{evk} mode}{
+    $(\ct_{2R}, \ct_{2I}) \leftarrow \CtS_\Delta(\ct_{\mathrm{probe}})$ using $\evk$\;
+    Query each slot using plaintext mask $\alpha=4.0$ and plaintext \texttt{Sub} (zero $\pk$)\;
+}
+\Else(\texttt{threshold} mode, 0 Galois keys){
+    Run \texttt{noc2s} ($W=0.45\sigma, R=20000$) on $\ct_{\mathrm{probe}}$ with plaintext \texttt{Sub} against $\Oreact^{(p)}$\;
+    Invert via Wiener-filtered \texttt{Encode} and round to $\{-1,0,1\}^N$\;
+}
+\end{algorithm}
+
+\section{Complete Parameter \& Reproduction Reference}
+Table~\ref{tab:lwe_params} summarizes the Kannan/uSVP lattice parameters used by \texttt{solve\_lwe.py} across the \texttt{skip-k} Pareto sweep (Experiment~3). All experiments can be reproduced directly from the repository root via \texttt{go build -o improved-attack ./src/core} and \texttt{go build -o novel-attack ./src/extensions}.
+
+\begin{table}[h]
+\centering
+\caption{Kannan/uSVP LWE lattice parameters (\texttt{solve\_lwe.py}, LLL $\delta=0.95$).}
+\label{tab:lwe_params}
+\scriptsize
+\begin{tabular}{cccccc}
+\toprule
+$K$ & $m$ & $\dim$ & \textbf{Limbs} & $\log_2 Q$ & \textbf{LLL Time ($N=4096$)} \\
+\midrule
+64 & 15 & 80 & 1 & 51 & 0.17--0.18\,s \\
+96 & 26 & 123 & 1 & 51 & 0.88--0.91\,s \\
+128 & 40 & 169 & 1 & 51 & 3.11--3.20\,s \\
+160 & 23 & 184 & 2 & 101 & 28.17--32.57\,s \\
+192 & 31 & 224 & 2 & 101 & 86.73--91.69\,s \\
+224 & 40 & 265 & 2 & 101 & 206.16\,s \\
+256 & 50 & 307 & 2 & 101 & 410.37\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+\section{Complete Experimental Logs: Flooding \& CLI Reproduction}
+Table~\ref{tab:exp5_full} provides the complete per-level breakdown of Experiment~5 (\texttt{exp5\_flooding.txt}) with exact query means and standard deviations across all 9 flooding levels $\sigma_{\mathrm{flood}} \in [0, 0.40]$. Notice that for $\CtS$ ($B=1$) and \texttt{grouptest}, query counts remain stable near $6{,}825$ and $827$ up to $\sigma_{\mathrm{flood}} = 0.15$ ($20/20$ exact), then rise sharply at $\sigma_{\mathrm{flood}} \ge 0.25$ as false rejections force worst-case sign-query or binary-splitting branches.
+
+\begin{table}[h]
+\centering
+\caption{Full Experiment~5 flooding breakdown ($N=4096$, 20 trials/cell).}
+\label{tab:exp5_full}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{rccc}
+\toprule
+$\sigma_{\mathrm{flood}}$ & \texttt{c2s} ($B=1, p=2/3$) & \texttt{grouptest} ($h=128$) & \texttt{noc2s} BIHT ($R=32511$) \\
+\midrule
+0.00 & 20/20 ($6824.45 \pm 19.30$) & 20/20 ($826.25 \pm 3.88$) & 20/20 ($2560.00 \pm 0.00$) \\
+0.01 & 20/20 ($6824.90 \pm 29.94$) & 20/20 ($827.00 \pm 6.01$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.05 & 20/20 ($6826.65 \pm 26.47$) & 20/20 ($827.60 \pm 5.02$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.10 & 20/20 ($6822.60 \pm 18.23$) & 20/20 ($827.25 \pm 4.17$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.15 & 20/20 ($6821.20 \pm 23.91$) & 20/20 ($828.40 \pm 4.51$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.20 & 0/20 ($6840.90 \pm 24.22$) & 1/20 ($828.80 \pm 4.41$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.25 & 0/20 ($7513.35 \pm 20.10$) & 0/20 ($862.10 \pm 2.34$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.30 & 0/20 ($8191.55 \pm 0.83$) & 0/20 ($882.65 \pm 0.88$) & 0/20 ($2560.00 \pm 0.00$) \\
+0.40 & 0/20 ($8192.00 \pm 0.00$) & 0/20 ($883.00 \pm 0.00$) & 0/20 ($2560.00 \pm 0.00$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Artifact \& CLI Reproduction Commands}
+All binaries build directly with Go 1.24+:
+\begin{itemize}
+    \item \texttt{./src/core -mode c2s -logn 12 -secret p:0.666667 -trials 100}
+    \item \texttt{./src/core -mode grouptest -logn 16 -secret h:128 -known-h=true -trials 10}
+    \item \texttt{./src/core -mode noc2s -logn 12 -secret h:128 -biht-c 12 -trials 100}
+    \item \texttt{./ckks-ext -attack active\_biht -logn 12 -secret h:128 -c 8.0 -trials 20}
+    \item \texttt{./ckks-ext -attack flood\_c2s -logn 12 -secret p:0.666667 -flood 0.20 -maj 7 -trials 10}
+    \item \texttt{./ckks-ext -attack evk -logn 12 -secret p:0.666667 -trials 20}
+    \item \texttt{./ckks-ext -attack threshold -logn 12 -secret p:0.666667 -parties 3 -flood 0.0001 -trials 10}
+\end{itemize}
+
+\end{document}

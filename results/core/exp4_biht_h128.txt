@@ -1,0 +1,5 @@
+biht_c=3 STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=0/100 queries_mean=768.00 queries_std=0.00 wall_mean=1.5038 wall_std=0.0397 flip=0.0000 maj=1 flood=0.0000
+biht_c=4 STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=0/100 queries_mean=1024.00 queries_std=0.00 wall_mean=2.1930 wall_std=0.1089 flip=0.0000 maj=1 flood=0.0000
+biht_c=6 STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=15/100 queries_mean=1536.00 queries_std=0.00 wall_mean=3.0162 wall_std=0.3327 flip=0.0000 maj=1 flood=0.0000
+biht_c=8 STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=99/100 queries_mean=2048.00 queries_std=0.00 wall_mean=3.1317 wall_std=0.4421 flip=0.0000 maj=1 flood=0.0000
+biht_c=12 STATS mode=noc2s secret=ternary-h128 logn=12 N=4096 trials=100 exact=100/100 queries_mean=3072.00 queries_std=0.00 wall_mean=4.0503 wall_std=0.0401 flip=0.0000 maj=1 flood=0.0000

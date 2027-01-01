@@ -1,0 +1,11 @@
+=== NOVEL ATTACKS FULL BENCHMARK ===
+NOVEL_STATS attack=active_biht secret=ternary-h128 logn=12 N=4096 trials=20 exact=1/20 queries_mean=1536.00 queries_std=0.00 wall_mean=5.0159 wall_std=0.8369 c=6.0 flood=0.0500 maj=1
+NOVEL_STATS attack=active_biht secret=ternary-h128 logn=12 N=4096 trials=20 exact=17/20 queries_mean=1792.00 queries_std=0.00 wall_mean=6.0128 wall_std=0.8502 c=7.0 flood=0.0500 maj=1
+NOVEL_STATS attack=active_biht secret=ternary-h128 logn=12 N=4096 trials=20 exact=20/20 queries_mean=2048.00 queries_std=0.00 wall_mean=5.5212 wall_std=1.3902 c=8.0 flood=0.0500 maj=1
+NOVEL_STATS attack=flood_biht secret=ternary-h128 logn=12 N=4096 trials=10 exact=10/10 queries_mean=7680.00 queries_std=0.00 wall_mean=14.3720 wall_std=2.0056 c=10.0 flood=0.0100 maj=3
+NOVEL_STATS attack=flood_c2s secret=ternary-p0.666667 logn=12 N=4096 trials=10 exact=10/10 queries_mean=47789.00 queries_std=144.78 wall_mean=38.4084 wall_std=9.8200 c=8.0 flood=0.2000 maj=7
+NOVEL_STATS attack=flood_c2s secret=ternary-p0.666667 logn=12 N=4096 trials=5 exact=0/5 queries_mean=82385.60 queries_std=211.67 wall_mean=32.8098 wall_std=2.7211 c=8.0 flood=0.2500 maj=11
+NOVEL_STATS attack=evk secret=ternary-p0.666667 logn=12 N=4096 trials=20 exact=20/20 queries_mean=6826.20 queries_std=31.69 wall_mean=3.6381 wall_std=0.6886 c=8.0 flood=0.0500 maj=1
+NOVEL_STATS attack=threshold secret=ternary-p0.666667 logn=12 N=4096 trials=10 exact=10/10 queries_mean=13403.50 queries_std=30.27 wall_mean=6.1718 wall_std=0.5126 c=8.0 flood=0.0001 maj=1
+NOVEL_STATS attack=bgv secret=ternary-h128 logn=12 N=4096 trials=20 exact=20/20 queries_mean=1347.80 queries_std=24.10 wall_mean=0.1759 wall_std=0.0111 c=8.0 flood=0.0500 maj=1
+NOVEL_STATS attack=bgv secret=ternary-p0.666667 logn=12 N=4096 trials=20 exact=20/20 queries_mean=6829.35 queries_std=26.35 wall_mean=0.3473 wall_std=0.0291 c=8.0 flood=0.0500 maj=1

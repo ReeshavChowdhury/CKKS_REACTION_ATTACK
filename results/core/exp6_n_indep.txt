@@ -1,0 +1,34 @@
+=== EXP 6: N-INDEPENDENCE CONFIRMATION (noc2s gamma=0.45) ===
+NOC2S_INFO sigma=36.95 W=16.63 (0.45*sigma) R=69870.7 bins=31 max_coeff_err=0.363
+SUMMARY trial=1 mode=noc2s secret=ternary-p0.666667 logn=12 logq0=35 logd=30 N=4096 hw=2737 correct=4096 queries=13302 ratio=3.2476 max_coeff_err=0.363 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=11.4006
+NOC2S_INFO sigma=36.95 W=16.63 (0.45*sigma) R=69870.7 bins=31 max_coeff_err=0.379
+SUMMARY trial=2 mode=noc2s secret=ternary-p0.666667 logn=12 logq0=35 logd=30 N=4096 hw=2718 correct=4096 queries=13343 ratio=3.2576 max_coeff_err=0.379 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=9.8352
+NOC2S_INFO sigma=36.95 W=16.63 (0.45*sigma) R=69870.7 bins=31 max_coeff_err=0.435
+SUMMARY trial=3 mode=noc2s secret=ternary-p0.666667 logn=12 logq0=35 logd=30 N=4096 hw=2731 correct=4096 queries=13396 ratio=3.2705 max_coeff_err=0.435 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=10.2667
+NOC2S_INFO sigma=36.95 W=16.63 (0.45*sigma) R=69870.7 bins=31 max_coeff_err=0.411
+SUMMARY trial=4 mode=noc2s secret=ternary-p0.666667 logn=12 logq0=35 logd=30 N=4096 hw=2745 correct=4096 queries=13322 ratio=3.2524 max_coeff_err=0.411 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=10.3937
+NOC2S_INFO sigma=36.95 W=16.63 (0.45*sigma) R=69870.7 bins=31 max_coeff_err=0.386
+SUMMARY trial=5 mode=noc2s secret=ternary-p0.666667 logn=12 logq0=35 logd=30 N=4096 hw=2762 correct=4096 queries=13403 ratio=3.2722 max_coeff_err=0.386 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=10.6431
+STATS mode=noc2s secret=ternary-p0.666667 logn=12 N=4096 trials=5 exact=5/5 queries_mean=13353.20 queries_std=44.75 wall_mean=10.5079 wall_std=0.5786 flip=0.0000 maj=1 flood=0.0000
+NOC2S_INFO sigma=52.26 W=23.52 (0.45*sigma) R=395248.2 bins=31 max_coeff_err=0.386
+SUMMARY trial=1 mode=noc2s secret=ternary-p0.666667 logn=13 logq0=40 logd=35 N=8192 hw=5457 correct=8192 queries=26825 ratio=3.2745 max_coeff_err=0.386 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=46.8303
+NOC2S_INFO sigma=52.26 W=23.52 (0.45*sigma) R=395248.2 bins=31 max_coeff_err=0.490
+SUMMARY trial=2 mode=noc2s secret=ternary-p0.666667 logn=13 logq0=40 logd=35 N=8192 hw=5469 correct=8192 queries=26851 ratio=3.2777 max_coeff_err=0.490 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=48.6305
+NOC2S_INFO sigma=52.26 W=23.52 (0.45*sigma) R=395248.2 bins=31 max_coeff_err=0.473
+SUMMARY trial=3 mode=noc2s secret=ternary-p0.666667 logn=13 logq0=40 logd=35 N=8192 hw=5441 correct=8192 queries=26792 ratio=3.2705 max_coeff_err=0.473 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=48.4230
+NOC2S_INFO sigma=52.26 W=23.52 (0.45*sigma) R=395248.2 bins=31 max_coeff_err=0.427
+SUMMARY trial=4 mode=noc2s secret=ternary-p0.666667 logn=13 logq0=40 logd=35 N=8192 hw=5413 correct=8192 queries=26826 ratio=3.2747 max_coeff_err=0.427 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=44.2556
+NOC2S_INFO sigma=52.26 W=23.52 (0.45*sigma) R=395248.2 bins=31 max_coeff_err=0.463
+SUMMARY trial=5 mode=noc2s secret=ternary-p0.666667 logn=13 logq0=40 logd=35 N=8192 hw=5485 correct=8192 queries=26920 ratio=3.2861 max_coeff_err=0.463 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=43.1980
+STATS mode=noc2s secret=ternary-p0.666667 logn=13 N=8192 trials=5 exact=5/5 queries_mean=26842.80 queries_std=47.98 wall_mean=46.2675 wall_std=2.4503 flip=0.0000 maj=1 flood=0.0000
+NOC2S_INFO sigma=73.90 W=33.26 (0.45*sigma) R=2235861.7 bins=31 max_coeff_err=0.396
+SUMMARY trial=1 mode=noc2s secret=ternary-p0.666667 logn=14 logq0=45 logd=40 N=16384 hw=10989 correct=16384 queries=53722 ratio=3.2789 max_coeff_err=0.396 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=204.5173
+NOC2S_INFO sigma=73.90 W=33.26 (0.45*sigma) R=2235861.7 bins=31 max_coeff_err=0.421
+SUMMARY trial=2 mode=noc2s secret=ternary-p0.666667 logn=14 logq0=45 logd=40 N=16384 hw=10863 correct=16384 queries=53690 ratio=3.2770 max_coeff_err=0.421 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=152.2811
+NOC2S_INFO sigma=73.90 W=33.26 (0.45*sigma) R=2235861.7 bins=31 max_coeff_err=0.410
+SUMMARY trial=3 mode=noc2s secret=ternary-p0.666667 logn=14 logq0=45 logd=40 N=16384 hw=10881 correct=16384 queries=53562 ratio=3.2692 max_coeff_err=0.410 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=147.9803
+STATS mode=noc2s secret=ternary-p0.666667 logn=14 N=16384 trials=3 exact=3/3 queries_mean=53658.00 queries_std=84.66 wall_mean=168.2595 wall_std=31.4737 flip=0.0000 maj=1 flood=0.0000
+NOC2S_INFO sigma=104.51 W=47.03 (0.45*sigma) R=12647943.7 bins=31 max_coeff_err=0.473
+SUMMARY trial=1 mode=noc2s secret=ternary-p0.666667 logn=15 logq0=50 logd=45 N=32768 hw=21901 correct=32768 queries=107402 ratio=3.2776 max_coeff_err=0.473 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=938.7680
+NOC2S_INFO sigma=147.80 W=66.51 (0.45*sigma) R=71547574.2 bins=31 max_coeff_err=0.485
+SUMMARY trial=1 mode=noc2s secret=ternary-p0.666667 logn=16 logq0=55 logd=50 N=65536 hw=43646 correct=65536 queries=214363 ratio=3.2709 max_coeff_err=0.485 galois_keys=0 no_rlk=true skip_k=0 wrong_outside_skip=0 flip=0.0000 maj=1 flood=0.0000 wall_seconds=2767.9199
